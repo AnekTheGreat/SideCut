@@ -25390,7 +25390,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '85.9';
+  const APP_VERSION = '85.9.1';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -26100,6 +26100,15 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 81.6 - THE HEADPHONES' BUTTONS WORK AFTER A PAUSE.
   // 82 - CROPPING BY THE NUMBER, AND A SPEED THAT BELONGS TO ONE SONG.
   // 83 - THE SPEED IS THE SONG'S, IN THE SONG'S SETTINGS, AND THE MIXES CARRY IT.
+  // 85.9.1 - A NEARLY SPELLED ALBUM NAME IS STILL THE ALBUM.
+    { version: '85.9.1', date: 'November 30, 2026', title: 'Sorting an album into its real order finds a record whose name is spelled a little differently, and no longer hides it behind the artist', items: [
+      'Sorting an album from its three dots now finds the record when the store spells the name a little differently - a curly apostrophe where the file has a backtick, an added Deluxe Edition, a word in another order.',
+      'The album is now searched by its own name as well as with the artist in front of it, so an album credited to Various Artists is no longer lost in a search string no store keeps.',
+      'A nearly spelled name is only used when its tracklist actually lists one of the album\u2019s own songs, so a record that merely sounds similar is still never filed in.',
+      'When more than one nearly named record answers, the closest name whose tracklist knows the songs wins, instead of whichever reply happened to arrive first.',
+      'A sort that used a differently spelled name says which one it used in the toast, and Undo still puts the album back exactly the way it was.',
+      'The music video, the lyrics view, the player, the letter covers and the rail are untouched.'
+    ] },
   // 85.9 - THE FILM IS ON THE BAR, AND THE RAIL IS TWO PAGES.
     { version: '85.9', date: 'November 27, 2026', title: 'The music video sits on the now bar beside Lyrics, and the side rail is two whole pages instead of three narrow ones', items: [
       'The music video is on the now bar now, at the right-hand end of the DJ MODE and LYRICS row - beside the song it plays for, instead of a page away on the side rail. One tap opens the same viewer it always did.',
@@ -38006,60 +38015,153 @@ function _fallbackCopy(text){
     return rows.map(function(r){ return r.name; });
   }
 
+  // HOW DIFFERENT TWO ALBUM NAMES ARE - 1 for the same name, 0 for nothing in
+  // common. A store spells an album its own way: a curly apostrophe where the
+  // file has a backtick, a "(Deluxe Edition)" the library never had, a word in
+  // another order. The read below used to count only an exact agreement, so all
+  // of those came back as an album Album History did not know. Three plain
+  // readings, and the best of them wins: the words the two names share, one name
+  // sitting whole inside the other, and how few letters separate them.
+  function scRealEdit(a, b){
+    a = String(a || ''); b = String(b || '');
+    var prev = [], cur, i, j;
+    for(j = 0; j <= b.length; j++) prev[j] = j;
+    for(i = 1; i <= a.length; i++){
+      cur = [i];
+      for(j = 1; j <= b.length; j++){
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1,
+                          prev[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+
+  // A near name is a CANDIDATE, never a verdict: the tracklist still has to name
+  // one of the album's own songs (scRealSongHits) before anything is filed in.
+  function scRealSim(name, other){
+    var a = scRealNorm(name), b = scRealNorm(other);
+    if(!a || !b) return 0;
+    if(a === b) return 1;
+    var at = a.split(' '), bt = b.split(' '), used = {}, shared = 0;
+    at.forEach(function(w){
+      for(var i = 0; i < bt.length; i++){
+        if(used[i]) continue;
+        if(bt[i] === w || (w.length > 3 && bt[i].length > 3 && scRealEdit(w, bt[i]) <= 1)){ used[i] = 1; shared++; break; }
+      }
+    });
+    var union = at.length + bt.length - shared;
+    var words = union ? shared / union : 0;
+    var whole = (a.indexOf(b) !== -1 || b.indexOf(a) !== -1) ? 0.9 : 0;
+    var len = Math.max(a.length, b.length);
+    var letters = len ? 1 - scRealEdit(a, b) / len : 0;
+    return Math.max(words, whole, letters);
+  }
+
+  // How many of the album's own songs a record's tracklist names - the one thing
+  // a similar name cannot fake. Titles are folded the way scRealApplyOrder folds
+  // them, so "Song (Remastered 2011)" still counts as "Song".
+  function scRealSongHits(titles, keys){
+    if(!keys || !keys.length) return 0;
+    var list = (titles || []).map(function(x){ return scRealNorm(x); }).filter(Boolean);
+    var hits = 0;
+    keys.forEach(function(k){
+      if(!k) return;
+      for(var i = 0; i < list.length; i++){
+        if(list[i] === k || scRealLoose(list[i], k)){ hits++; return; }
+      }
+    });
+    return hits;
+  }
+
   // THE READ. The same two lookups Album History makes: iTunes searches the
   // album, the collection is then looked up by id in the storefronts the app
-  // already walks, and Deezer answers when iTunes will not. A collection only
-  // counts when its own name agrees with the album's, so a similar record is
-  // never filed in.
-  async function scRealFetch(name, artist){
+  // already walks, and Deezer answers when iTunes will not.
+  //
+  // TWO SEARCHES, ONE NAME. The album is searched with the artist and by its own
+  // name. Gluing "Various Artists" to the front of an album's name describes
+  // nothing any store keeps, and that alone was enough to report a real album as
+  // unknown.
+  //
+  // AND A NEARLY SPELLED NAME COUNTS. A collection at least SC_REAL_NEAR of the
+  // way to the album's name is a candidate, and the best name comes first. It is
+  // USED only when its tracklist names one of this album's own songs - so a
+  // similar record is still never filed in - or, when none names a song, the
+  // first one is returned so the caller can say none of the songs were on it
+  // rather than claiming the album is unknown.
+  var SC_REAL_NEAR = 0.5;
+  async function scRealFetch(name, artist, songKeys){
+    var keys = (songKeys || []).filter(Boolean);
     var want = scRealNorm(name);
-    var term = ((artist ? artist + ' ' : '') + name).trim();
-    try{
-      var sres = await fetchWithProxy('https://itunes.apple.com/search?term=' + encodeURIComponent(term) + '&media=music&entity=album&limit=10');
-      var sd = (sres && sres.ok) ? await sres.json() : {};
-      var cols = (sd.results || []).filter(function(c){ return c && c.collectionId; })
-        .map(function(c){
-          var cn = scRealNorm(c.collectionName);
-          var score = cn === want ? 3 : ((cn.indexOf(want) === 0 || want.indexOf(cn) === 0) ? 2 : (cn.indexOf(want) !== -1 ? 1 : 0));
-          return { c: c, score: score };
-        })
-        .filter(function(x){ return x.score > 0; })
-        .sort(function(a, b){ return b.score - a.score; });
+    if(!want) return null;
+    var withArtist = ((artist ? artist + ' ' : '') + name).trim();
+    var terms = [];
+    if(withArtist) terms.push(withArtist);
+    if(scRealNorm(withArtist) !== want) terms.push(name);
+    var fallback = null;
+
+    function ranked(rows, nameOf){
+      return (rows || []).filter(function(x){ return x; })
+        .map(function(x){ return { x: x, score: scRealSim(nameOf(x), name) }; })
+        .filter(function(r){ return r.score >= SC_REAL_NEAR; })
+        .sort(function(a, b){ return b.score - a.score; })
+        .slice(0, 3);
+    }
+
+    // ONE COLLECTION, READ IN EVERY STOREFRONT THE APP WALKS.
+    async function readCollection(id){
       var stores = ['', 'US', 'IN', 'GB'];
-      for(var i = 0; i < cols.length && i < 3; i++){
-        for(var s = 0; s < stores.length; s++){
-          var u = 'https://itunes.apple.com/lookup?id=' + encodeURIComponent(cols[i].c.collectionId) +
-                  '&entity=song&limit=200' + (stores[s] ? '&country=' + stores[s] : '');
-          var r = await fetchWithProxy(u);
-          var d = (r && r.ok) ? await r.json() : {};
-          var names = scRealTrackNames(d.results);
-          if(names.length){
-            return { tracks: names, artist: cols[i].c.artistName || artist || '', source: 'iTunes',
-                     collectionId: cols[i].c.collectionId, art: cols[i].c.artworkUrl100 || '', at: Date.now() };
-          }
-        }
+      for(var s = 0; s < stores.length; s++){
+        var u = 'https://itunes.apple.com/lookup?id=' + encodeURIComponent(id) +
+                '&entity=song&limit=200' + (stores[s] ? '&country=' + stores[s] : '');
+        var r = await fetchWithProxy(u);
+        var d = (r && r.ok) ? await r.json() : {};
+        var names = scRealTrackNames(d.results);
+        if(names.length) return names;
       }
-    }catch(_eRealIt){}
+      return null;
+    }
+
+    function itunesEntry(names, col){
+      return { tracks: names, artist: (col && col.artistName) || artist || '', source: 'iTunes',
+               albumName: (col && col.collectionName) || name,
+               collectionId: col && col.collectionId, art: (col && col.artworkUrl100) || '', at: Date.now() };
+    }
+
+    for(var t = 0; t < terms.length; t++){
+      try{
+        var sres = await fetchWithProxy('https://itunes.apple.com/search?term=' + encodeURIComponent(terms[t]) + '&media=music&entity=album&limit=10');
+        var sd = (sres && sres.ok) ? await sres.json() : {};
+        var cols = ranked((sd.results || []).filter(function(c){ return c && c.collectionId; }),
+                          function(c){ return c && c.collectionName; });
+        for(var i = 0; i < cols.length; i++){
+          var names = await readCollection(cols[i].x.collectionId);
+          if(!names) continue;
+          var entry = itunesEntry(names, cols[i].x);
+          if(!keys.length || scRealSongHits(names, keys)) return entry;
+          if(!fallback) fallback = entry;
+        }
+      }catch(_eRealIt){}
+    }
     try{
-      var dzs = await fetchWithProxy('https://api.deezer.com/search/album?q=' + encodeURIComponent(term) + '&limit=10');
-      var dzd = (dzs && dzs.ok) ? await dzs.json() : {};
-      var hit = null;
-      (dzd.data || []).forEach(function(a){
-        if(hit || !a || !a.id) return;
-        var an = scRealNorm(a.title);
-        if(an && (an === want || an.indexOf(want) === 0 || want.indexOf(an) === 0 || an.indexOf(want) !== -1)) hit = a;
-      });
-      if(hit){
-        var dzr = await fetchWithProxy('https://api.deezer.com/album/' + encodeURIComponent(hit.id) + '/tracks?limit=200');
-        var dzt = (dzr && dzr.ok) ? await dzr.json() : {};
-        var dnames = (dzt.data || []).map(function(t){ return String((t && t.title) || ''); }).filter(Boolean);
-        if(dnames.length){
-          return { tracks: dnames, artist: (hit.artist && hit.artist.name) || artist || '', source: 'Deezer',
-                   collectionId: 'dz_' + hit.id, art: hit.cover_medium || '', at: Date.now() };
+      for(var dz = 0; dz < terms.length; dz++){
+        var dzs = await fetchWithProxy('https://api.deezer.com/search/album?q=' + encodeURIComponent(terms[dz]) + '&limit=10');
+        var dzd = (dzs && dzs.ok) ? await dzs.json() : {};
+        var hits = ranked(dzd.data, function(a){ return a && a.title; });
+        for(var h = 0; h < hits.length; h++){
+          var dzr = await fetchWithProxy('https://api.deezer.com/album/' + encodeURIComponent(hits[h].x.id) + '/tracks?limit=200');
+          var dzt = (dzr && dzr.ok) ? await dzr.json() : {};
+          var dnames = (dzt.data || []).map(function(x){ return String((x && x.title) || ''); }).filter(Boolean);
+          if(!dnames.length) continue;
+          var dentry = { tracks: dnames, artist: (hits[h].x.artist && hits[h].x.artist.name) || artist || '',
+                         source: 'Deezer', albumName: hits[h].x.title || name,
+                         collectionId: 'dz_' + hits[h].x.id, art: hits[h].x.cover_medium || '', at: Date.now() };
+          if(!keys.length || scRealSongHits(dnames, keys)) return dentry;
+          if(!fallback) fallback = dentry;
         }
       }
     }catch(_eRealDz){}
-    return null;
+    return fallback;
   }
 
   function scRealTrackById(id){
@@ -38138,7 +38240,12 @@ function _fallbackCopy(text){
   function scRealFinish(name, before, res, entry){
     scRealPersist();
     var extra = res.ids.length - res.matched;
-    var msg = 'Sorted \u201c' + name + '\u201d into its real order' +
+    // A record the store spells differently is named in the toast, so the sort
+    // never looks like it used a name nobody asked for.
+    var asName = entry && entry.albumName ? String(entry.albumName).trim() : '';
+    var near = (asName && scRealNorm(asName) !== scRealNorm(name)) ? asName : '';
+    var msg = (near ? 'Sorted \u201c' + name + '\u201d into the order of \u201c' + near + '\u201d'
+                    : 'Sorted \u201c' + name + '\u201d into its real order') +
               (extra ? ' \u00b7 ' + extra + ' kept at the end' : '') +
               (entry && entry.source ? ' \u00b7 ' + entry.source : '');
     toastWithUndo(msg, function(){
@@ -38165,6 +38272,12 @@ function _fallbackCopy(text){
     }
     var artist = scAlbumArtist(key) || '';
     var before = alb.trackIds.slice();
+    // The songs this album holds, folded the way the filing folds them. The read
+    // uses them to tell the album from a record that merely has a similar name.
+    var songKeys = alb.trackIds.map(function(id){
+      var t = scRealTrackById(id);
+      return t ? scRealNorm(t.name) : '';
+    }).filter(Boolean);
     var cached = scRealCacheGet(key, artist);
     if(cached){
       var done = scRealApplyOrder(key, cached.tracks);
@@ -38174,7 +38287,7 @@ function _fallbackCopy(text){
       }
     }
     toast('Reading the real order of \u201c' + key + '\u201d\u2026', 9000);
-    return scRealFetch(key, artist).then(function(entry){
+    return scRealFetch(key, artist, songKeys).then(function(entry){
       if(!entry){
         toast('\u201c' + key + '\u201d is not an album Album History knows, so nothing was reordered.', 4400);
         return false;

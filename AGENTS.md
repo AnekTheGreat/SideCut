@@ -18,6 +18,89 @@ shipped release's number would make two builds claim one version `--` but everyt
 follows the rule above, and any unpublished work is rolled into the next legal number instead of
 getting a made-up label.
 
+## 85.9.1 (November 30, 2026): a nearly spelled album name is still the album, and the artist is not glued to it
+
+**The owner's report**, over two screenshots - Albums, and the toast over it: "this keeps
+happening fix this even tho I have the right name and make it be a similar name is right too or
+whatever is the most nearest In album history". The toast read `“SWITCHIN’ LANES” is not an album
+Album History knows, so nothing was reordered.` and the card two rows above it read
+**SWITCHIN` LANES**, Various Artists, 6 tracks. The album was there; the read was not.
+
+**THE ARTIST WAS GLUED TO THE FRONT OF THE ALBUM NAME.** `scRealFetch` built its search term as
+`artist + ' ' + name`, so this album was looked up as `Various Artists SWITCHIN` LANES` - a string
+no store keeps. Every collection the answer did contain was then judged against the album's name
+and rejected, and the read returned null, which is the toast in the screenshot. The album is now
+searched **twice**: with the artist, as before, and by its own name when the artist makes a
+different term. The bare name is the term that finds an album credited to Various Artists.
+
+**AND ONLY AN EXACT NAME COUNTED.** The old score was `cn === want ? 3 : prefix ? 2 : contains ?
+1 : 0`, so a store's own spelling - a curly apostrophe where the file has a backtick, an added
+`(Deluxe Edition)`, a word in another order, one letter out - was not this album at all. New
+`scRealSim(a, b)` returns 1 for the same folded name and otherwise the best of three plain
+readings: the words the two names share (one letter of slack on words over three letters), one
+name sitting whole inside the other, and how few characters separate them (`scRealEdit`, a small
+Levenshtein). A name at or above `SC_REAL_NEAR` (0.5) is a **candidate**, ranked best first.
+
+**A NEAR NAME IS A CANDIDATE, NEVER A VERDICT.** The 80.2.4 rule was "a collection counts only
+when its name agrees, so a similar record is never filed in"; with near names that promise has to
+be kept by something else, so it is kept by the tracklist. `scRealSortAlbum` hands the read the
+album's own song titles (`songKeys`, folded with `scRealNorm`), and `scRealSongHits` counts how
+many of them a candidate's tracklist names, using the same folded title match the filing uses. A
+candidate is used only when it names at least one of those songs. When none does, the first
+(best-named) candidate is still returned unchanged - so the app says **"None of the songs in X are
+on the album Album History found"** instead of claiming the album is unknown, and nothing is
+reordered either way.
+
+**AND THE TOAST NAMES THE SPELLING IT USED.** `scRealFinish` compares the record's own
+`albumName` with the album's, and a sort that used a different spelling says so - `Sorted “X” into
+the order of “Y”` - rather than reporting a name nobody typed as if it were the same string. Undo
+is untouched, and the album-order cache is keyed and artist-checked exactly as it was, so nothing
+already sorted is read again.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-8591.cjs` passes **54 assertions, 0 failed**. `scRealFetch` is the
+shipped one, run in a vm against a router standing in for the network, with every URL it asks for
+recorded: **the report itself** - a qualified search that answers nothing, a bare-name search that
+answers `Switchin' Lanes`, the collection read, and the entry returned with its tracks; the bare
+name appears in the search terms only after the artist-qualified one; a `(Deluxe Edition)` answers
+for the album and its spelling comes back in `albumName`; the best-named record is read first
+even when the reply lists it second; a record whose name is exact but whose tracks name none of
+the album's songs is passed over for a lower-ranked one that does; with no song keys the read is
+the read it always was; when no candidate names a song the first one is returned (so the honest
+message stands); a record whose name shares nothing is never even looked up; Deezer answers under
+the same near name when iTunes will not. `scRealSim`/`scRealEdit`/`scRealSongHits` are driven
+directly: backtick against curly apostrophe is 1, a Deluxe Edition and a word-order swap are the
+same name, one letter out is at least 0.9, `By Any Means` against `Switchin Lanes` is under the
+bar, and a decorated title still counts as the song. The sort is read where it sits: it builds
+`songKeys` from `alb.trackIds` and passes them to the read, and the confirmation names the near
+spelling. Release facts: 10 inline scripts parse, the page and the shell cache are 85.9.1, one
+`85.9.1` entry sits above 85.9 with no word the Play channel filters, the version is two parts
+plus one digit, and both OTA bundles carry it. Every gate from 85.3 onward still passes: 85.9
+**54**, 85.8 **31**, 85.7 **41**, 85.6 **49**, 85.5 **46**, 85.4's three (**61**, **43**, **25**),
+85.3.19 **49**, 85.3.18 **66**, 85.3.17 **44**, 85.3.16 **56**, 85.3.15 **63**, 85.3.14 **38**,
+85.3.13 **37**, 85.3.12 **32**, 85.3.11 **22**, 85.3.10 **32**, 85.3.9 **46**, 85.3.8 **57**,
+85.3.7 **66**, 85.3.6 **75**, 85.3.4 **243**, 85.3.3 **235**, 85.3.2 **213** and the
+85.3.0/85.3.1 **204** sets. **The eight reds on this tree are pre-existing and were measured on
+unmodified HEAD** (a `git archive HEAD` copy): 85.2.1-85.2.7 each carry the one buffer-dip
+assertion 85.6 superseded (`a picture waiting for bytes no longer silences the sound`), and
+85.3.5 pins the exact string `85.3.5`; none of them is in the routine set. Both OTA channels
+rebuilt to a fixed point (`1358860 -> 1360945 -> 1360985 -> 1360985`) and verify with `--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/updates.json`
+**1360985 bytes**, `ota-play/updates.json` **1361003 bytes**. Page-only: no native change, so the
+APK is not rebuilt.
+
+Not checked, and this is the honest part: **no phone, and no store was asked.** Every read above
+is a fake reply, so what is proven is which name counts, which record is chosen and in what
+order - not that the owner's particular album is stocked under `Switchin' Lanes`, nor that its
+six song titles line up with the store's spellings. If the same toast comes back, the next thing
+to read is the tracklist: a record whose name is close but whose songs are all spelled differently
+will now say *none of the songs were on it* rather than *not an album Album History knows*, and
+that message is the witness that the name matched and the titles did not. The near-name bar (0.5)
+and the one-hit rule are judgement calls, not measurements: they were chosen so the tracklist, not
+the spelling, is what files a record in.
+
 ## 85.9 (November 27, 2026): the film is a chip on the now bar, and the side rail is two whole pages
 
 **The owner's report**, over a screenshot of the library with the rail over it: "fix this up and
