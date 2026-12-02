@@ -18,6 +18,238 @@ shipped release's number would make two builds claim one version `--` but everyt
 follows the rule above, and any unpublished work is rolled into the next legal number instead of
 getting a made-up label.
 
+## 90.0 (December 2, 2026): December's recap and the words for the whole library ship together, as one number
+
+**The owner's instruction**: "push ... v90". Two pieces of work were sitting uncommitted and
+unpublished - December's recap (built under the working label **85.9.4**) and the library lyrics pass
+(built under **85.9.5**) - and neither number ever reached a device. Under the rule at the top of
+this file, unpublished work is rolled into the next legal number instead of being published under a
+label someone invented: **both ship as `90.0`**, the start of a new series the way `70.0` was.
+`90.0` is two numbers, so it is legal; it is never `90.0.0`, and the next release after it is
+`90.1`. Their two sections below keep their working labels, exactly as 85.4's kept
+85.3.20/21/22, and the page carries **one** notes entry at `90.0` that describes both halves - the
+85.9.4/85.9.5 entries were never published and are gone rather than left as numbers no build ever
+claimed.
+
+**What is in it**: the December recap (`#wrapBackdrop`, `scWrapData`/`scWrapSlides`, its Settings ->
+Wrap tab, boot at 2.6 s, once per phone per December) and the automatic lyrics pass (`scLyricsAiRun`,
+chained behind the database re-check, five songs a launch, failures stamped for a week, one ask and
+one write shared with the sheet). The full reasoning for each half is in the 85.9.5 and 85.9.4
+sections below - nothing about either changed in the renumbering except the release facts.
+
+### What was checked, and what was not
+
+Checked: the four gates that carry this build pass - `dev/check-8594.cjs` **113**, 
+`dev/check-8595.cjs` **55**, and the two the work touches, `dev/check-8592.cjs` **77** and
+`dev/check-8593.cjs` **81**. **Two gates were repinned to this release's contract, each with a note
+in the file**: 8594's and 8595's release facts now ask for `90.0` (page, shell cache, the single
+notes entry above 85.9.3) instead of their unpublished working labels. Nothing else in either file
+was touched - every drive, every refusal and every write assertion is the one that was there
+before. Release facts: 10 inline scripts parse, the page and the shell cache are `90.0`, one `90.0`
+entry sits above 85.9.3 with no word the Play channel filters, the version is two parts with no
+third, and both OTA bundles carry it. **The whole `dev/check-*.cjs` battery was run on this tree and
+on unmodified `git archive HEAD`: the failing set is identical (64 files), every one of them a
+historical gate pinning its own old version.** Both OTA channels rebuilt to a fixed point
+(`1378019 -> 1378001 -> 1378001`) and verify with `--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1378001 bytes**, `ota-play/update.zip` **1378016 bytes**. Page-only: no native change, so the APK
+is not rebuilt.
+
+Not checked, and this is the honest part: the same two limits as the sections below - **no phone,
+no Gemini call, nothing tapped.** The renumbering itself could not break a device: an install reads
+the manifest's version, and `90.0` is newer than every `85.9.x` under `dev/version.cjs`'s comparison,
+so the update is offered rather than refused as a downgrade.
+
+## 85.9.5 (December 2, 2026): the app writes the words for the whole library, by itself, behind the databases
+
+**The owner's report**: "also the ai should auto do the lyrics if lyrics aren't found and it should
+do it to all songs". 85.9.2 built the writing but gave it one door: the lyrics sheet, on the one
+song that sheet was open on (or the queue's), and only once the sheet had been opened and said "No
+lyrics found". A library of songs nobody ever opens the sheet on was never written at all.
+
+**A PASS, NOT A DOOR.** New `scLyricsAiRun()` walks the library and hands the songs that need words
+to the model. It is offered nothing on screen and opens no sheet: the words are written onto the
+song (`lyrics`, `lyricsSynced`, `lyricsGenerated`, `lyricsCheckedAt`), saved through
+`scLyricsPersist`, and appear the next time that song's sheet is opened. The only UI is a toast
+that names what was written (with the list in its title row) and a refreshed notification dot.
+
+**IT IS CHAINED BEHIND THE DATABASE RE-CHECK, NEVER BESIDE IT.** the existing re-check (`scLyricsRecheckRun`)
+asks the databases about five songs per launch and stamps `lyricsCheckedAt` on a miss. The pass
+reads that stamp: a song is eligible only when its database check is **minutes old** (fresher than
+`SC_LYRICS_RECHECK_MS`) and it still has no words - so a real lyric is never pre-empted by a
+written one, and a song nobody has asked about yet waits for the databases instead of being
+transcribed first. Boot runs `await scLyricsRecheckRun()` then `await scLyricsAiRun()`, and the two
+post-import kicks (45 s, for freshly added files) do the same.
+
+**FIVE A LAUNCH, OLDEST WAITING FIRST.** `SC_LYRICS_AI_MAX` (5) matches the database pass: every
+song is a whole recording uploaded to the model on the owner's key, and a library of thousands
+must not turn one launch into thousands of requests. The eligible songs are sorted by
+`lyricsCheckedAt` and the oldest five go; a second call in the same session takes the next ones
+rather than repeating the first (the session latch is per song, not per pass).
+
+**A SONG IT CANNOT READ COSTS ONE REQUEST, NOT ONE PER LAUNCH.** An empty answer stamps
+`lyricsAiTriedAt` (in the sidecar, so it does not rewrite the audio) and the song is left alone for
+`SC_LYRICS_AI_RETRY_MS` (a week). The stamp is new to `SC_SIDECAR_FIELDS`, so it survives a restart
+with the play counts. The songs it never touches: one that already has lyrics, one whose words
+were typed by hand (`notes`), one whose lyrics are switched off (`lyricsOff`), one with no audio on
+the device (`t.file` missing) and one called `Untitled`.
+
+**ONE ASK, ONE WRITE, TWO CALLERS.** The sheet's button and this pass want the same thing, so the
+request, the prompt and every guard on the answer moved into `scLyricsRequestWords(t, src, silent)`
+(returning the timed sheet or null), and the write into `scLyricsAdoptGenerated(t, text)` (the three
+marks plus the stale word timing dropped under every name the song can be stored by - 85.6's rule).
+`scGenerateLyricsFromAudio` is now the sheet's wrapper around them and is unchanged in behaviour:
+same guards, same refusals, same toasts, same `showLyrics`. The batch builds its source from the
+track's own `file` and passes `silent = true`, so a song it cannot read says nothing on the screen.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-8595.cjs` passes **55 assertions, 0 failed**, and the two gates the
+refactor touches still pass unchanged - 85.9.2's **77** (its prompt/refusal assertions now run
+through `scLyricsRequestWords`, and its "stamped as asked" assertion reads
+`scLyricsAdoptGenerated`; not one of them was relaxed) and 85.9.3 **81**, 85.9.4 **113**. The shipped
+`scLyricsAiRun` and `scLyricsAdoptGenerated` are cut out of `index.html` and run in a vm against a
+fake library, a fake model and a fake sidecar: no key, offline, hidden and "the sheet is listening"
+are all a no-op; a library of nine songs is filtered to exactly the two it may touch (already has
+lyrics, hand-typed words, lyrics off, no audio, an unasked song, an unnamed song and a song it
+failed on yesterday are all passed over, and a song it failed on eight days ago is tried again);
+the write sets the words, the timing, `lyricsGenerated` and the stamp, saves once, clears
+`lyricWords_<id>`, toasts with the song named and refreshes the dot; a refused answer writes
+nothing, saves nothing, stamps `lyricsAiTriedAt` in the sidecar, and a later launch that week does
+not upload it again; eight due songs go five at a time, oldest check first (`s7,s6,s5,s4,s3`), and
+a second pass takes the next three. The pass is proved to call the same ask and the same write, and
+to contain no `showLyrics(` and no `currentLyricsText =` - nothing jumps onto the screen. The
+wiring is read where it sits: the boot chain awaits the re-check before the recordings pass, both
+post-import kicks do the same, `lyricsAiTriedAt` is in `SC_SIDECAR_FIELDS`, and the pass is exposed
+as `window.__scLyricsAiRun`. Release facts: 10 inline scripts parse, the page and the shell cache
+are 85.9.5, one `85.9.5` entry sits above 85.9.4 with no word the Play channel filters, the version
+is two parts plus one digit, and both OTA bundles carry it. **The whole `dev/check-*.cjs` battery was
+run on this tree and on unmodified `git archive HEAD`: the failing set is identical (64 files),
+every one of them a historical gate pinning its own old version.** Both OTA channels rebuilt to a
+fixed point (`1377830 -> 1378211 -> 1378211`) and verify with `--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1378211 bytes**, `ota-play/update.zip` **1378228 bytes**. Page-only: no native change, so the APK
+is not rebuilt.
+
+Not checked, and this is the honest part: **no phone, no song, and no Gemini call was made from this
+sandbox.** The fake model proves which songs are picked, what is written, what is stamped and what
+is left alone - not that Gemini transcribes a particular song's vocals, nor that decoding a
+recording inside a background pass (no tap behind it, so the AudioContext may be suspended) gives
+the onset map the sheet gets after a tap. If it does not, the answer is still refused by its own
+shapes (too few lines, an even split, a chorus that stops a third in) and written without snapping
+- the same fallback the sheet has. The five-per-launch cap is a judgement call, not a measurement:
+a large library takes many launches to cover, and the first pass a phone runs after installing this
+build will write nothing until the re-check has stamped those songs (the same launch stamps them,
+so the pass that follows it does its five). Nothing here marks a song as having words it does not
+have, and a song the model read badly is still a song whose sheet can be retyped or retried.
+
+## 85.9.4 (December 2, 2026): December opens its own recap, and Settings keeps the door
+
+**The owner's report**: "add a like Spotify wrap called SideCut wrap that shows up in
+December that shows on boot that you can repeat anytime throughout December in a special
+section in settings". Nothing like it existed: Settings had a **Stats** page, which is a
+wall of tiles and two lists, not a thing you sit through.
+
+**A SHEET OF ITS OWN, NOT A PAGE IN SETTINGS.** `#wrapBackdrop` is a full-screen sheet
+(`z-index:12000`, its own dark ground with the theme's accent on the numbers) holding one
+card at a time: the year, the minutes, the top artist, the most played song, the five that
+were played most, the top genre, the days listened, the library, and a closing card. Back /
+Next, a dot per card, the last button becomes **Done**, the dark ground and Escape close it,
+and the arrow keys step it on a keyboard. Only the card's own text is written per step, so
+nothing about the player, the sheet of lyrics or the page underneath is rebuilt.
+
+**DECEMBER IS THE CLOCK'S MONTH, AND ONCE PER PHONE.** `scWrapIsDecember()` reads
+`getMonth() === 11`; `scWrapShouldBoot()` also requires `localStorage sidecut_wrapSeen` not to
+hold this year. The year is written when the sheet **opens**, not when it closes, so a phone
+put away mid-wrap does not open the same cards again on the next launch - the replay lives in
+Settings. A store left over from last December (`2025`) still opens this one, because the
+value is a year, not a yes/no.
+
+**IT WAITS FOR THE APP, AND NEVER STACKS ON ANOTHER SHEET.** Boot asks at 2.6 s - after the
+notes at 0.9 s - and `scWrapBootCheck` refuses while the notes, the first-run guide or the
+artist prompt is up, retrying up to eight times four seconds apart and then giving up for
+that launch. Two full screens on top of each other is worse than a wrap seen five minutes
+later from Settings.
+
+**EVERY NUMBER WAS ALREADY COUNTED.** `scWrapData` reads `totalPlays`, `totalListenSeconds`,
+the `listenedDates` calendar, `computeStreak`/`longestStreak`, `playCount`/`lastPlayedAt`/
+`genre`/`dateAdded` on each song and `playlists`, and derives: minutes, top song (most plays,
+then most recent), top artist and genre (summed plays), the five, days listened **in this year**
+(from the calendar's `YYYY-MM-DD` keys), songs added **in this year** (from `dateAdded`), the
+library count and the number of playlists that are not All Songs or Favorites. No new counter
+is kept, nothing is written to a track and nothing leaves the phone; the only write in the
+whole feature is the year in `sidecut_wrapSeen`.
+
+**AND IT DOES NOT CLAIM A CALENDAR YEAR IT CANNOT PROVE.** Plays and play time are the app's
+all-time totals - there is no per-year ledger, so calling them "2026" would be a lie about
+every install that has been listening since 2025. The first card and the closing card both say
+**"Everything counted on this phone since <Month Year>"**, read from the oldest `dateAdded`, and
+the per-year figures that ARE exact (days listened, songs added) carry the year on their own
+cards. A library that has counted nothing gets one honest card instead of a column of zeros.
+
+**SETTINGS → WRAP IS ALWAYS THERE, AND OPENS ONLY IN DECEMBER.** The strip gains a **Wrap** tab
+between Widget and Other apps (the tenth tab; the strip already scrolls), and its pane holds a
+year line, a one-line summary, the button and a note. Out of season the button is **disabled**
+and reads "Opens on December 1" - a tab whose only control silently does nothing is worse than
+one that says when it comes back. Wiring is the three lines every Settings tab needs
+(`showSettingsTab`'s display line, the `active` toggle and its own click listener) plus
+`if(tab === 'wrap') renderWrapPane();`.
+
+**SONG NAMES ARE THE ONE THING ON THE SHEET THE APP DID NOT WRITE.** The five-card builds its
+rows with `escapeHtml` on both the name and the artist, so a song called `<b>Loud</b> Song` is
+drawn as text - the gate proves it with exactly that name.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-8594.cjs` passes **113 assertions, 0 failed**. The shipped
+`scWrapData`/`scWrapSlides` are cut out of `index.html` and run in a vm against a fake library,
+a fake `localStorage` and a page of fake elements: December is the only month that answers yes
+(December 1, New Year's Eve and June are all driven), a December it has not shown wants to open,
+opening writes `2026`, a second ask in the same December is refused, next December is a new
+wrap, and a `2025` store does not block it. The arithmetic is driven on a library with three
+played songs and one never played: plays come from the app's total, minutes from the play time,
+the top song is the most played (with its artist and count), the top artist and genre sum every
+song, the five are capped and best-first, a song with no plays is not ranked, days listened
+counts only this year's keys, songs added only this year's `dateAdded`, the streak is the app's
+own, and "since" is the oldest song in the library. The cards are read back one by one: the
+cover, the minutes card's "halfway point" note, the top artist, the top song, the five (with
+`12x`), the genre, the days card naming the year, the library card naming what was added, and a
+closing card that says nothing was sent anywhere; a library with no genre has no genre card, one
+played song has no five-card, and an empty library has exactly one card that says what to do.
+The sheet is then **opened, stepped and closed** through the shipped `scWrapOpen`/
+`scWrapPaint`/`scWrapStep`/`scWrapClose`: it comes up `flex` and `aria-hidden=false` on the
+first card with no Back, one dot per card and the first one lit, opens onto Next; Next reaches
+the minutes card and shows Back, Back returns and Back on the first card stays put, the last
+card reads Done, Done closes it, and the store holds the year. Names are escaped (`<b>Loud</b>
+Song` and `A & B` both proved) and no source of the feature contains `persistTrackMeta`,
+`dbPut(`, `scSidecarSet` or `recordPlay`. The wiring is read where it sits: the tab between
+Widget and Other apps, the pane's four elements, the display/active/render lines, the click
+listener, the button that opens the sheet, the close button, Next/Back, the dark ground,
+Escape and the arrows; boot asks at 2.6 s (after the notes' 0.9 s) and the check asks the
+season first, refuses over the three sheets and gives up after eight tries. Release facts: 10
+inline scripts parse, the page and the shell cache are 85.9.4, one `85.9.4` entry sits above
+85.9.3 with no word the Play channel filters, the version is two parts plus one digit, and both
+OTA bundles carry it. **The whole `dev/check-*.cjs` battery was run on this tree and on
+unmodified `git archive HEAD`: the failing set is identical (64 files), every one of them a
+historical gate pinning its own old version - 85.9.2, 85.9.3 and this new gate all pass.** Both
+OTA channels rebuilt to a fixed point (`1375502 -> 1375311 -> 1375311`) and verify with `--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1375311 bytes**, `ota-play/update.zip` **1375328 bytes**. Page-only: no native change, so the
+APK is not rebuilt.
+
+Not checked, and this is the honest part: **no phone, and nothing was tapped.** No card has been
+looked at on a screen, so what is proven is what is written to each element and what each button
+calls - not that a 44px number breathes on a tall phone, nor that the sheet's dark ground reads
+well against every theme. It is built from the app's own counters, which means a phone whose
+stats were reset (or whose play time was added by hand from the Stats page) will show those
+figures as they now stand: the wrap never re-derives a total the app has forgotten. And the
+first December is the only one that will ever call its all-time figures the year's; from
+December 2027 the same sheet reports the same all-time totals unless a per-year ledger is built,
+which this release deliberately did not add.
+
 ## 85.9.3 (December 2, 2026): every sheet can be translated line for line, and what a song means is a note above the words
 
 **The owner's report**: "also add a way to get the translation and meaning of a song". Half of that

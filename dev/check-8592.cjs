@@ -135,7 +135,15 @@ function makeGen(o) {
   // Count the snap without changing it: the shipped one is the one under test.
   const realSnap = ctx.scSnapRowsToOnsets;
   ctx.scSnapRowsToOnsets = function () { box.snapCalls++; return realSnap.apply(null, arguments); };
-  vm.runInContext(grabAsync('scGenerateLyricsFromAudio') + '\n;globalThis.__gen = scGenerateLyricsFromAudio;', ctx);
+  // 85.9.5 - the ask itself moved into `scLyricsRequestWords` (the library pass calls the
+  // same one), and writing the answer onto a song into `scLyricsAdoptGenerated`. Every
+  // assertion below is unchanged: the request, its prompt, its guards and what is written
+  // are still observed through the shipped functions, only now through the two new names.
+  vm.runInContext([
+    grabAsync('scLyricsRequestWords'),
+    grab('scLyricsAdoptGenerated'),
+    grabAsync('scGenerateLyricsFromAudio')
+  ].join('\n') + '\n;globalThis.__gen = scGenerateLyricsFromAudio;', ctx);
   return { ctx: ctx, box: box, song: song, run: (force, silent) => ctx.__gen(silent === undefined ? true : silent, force) };
 }
 
@@ -228,7 +236,8 @@ async function main() {
     ok('the words survive a restart, marked as written from the recording',
       page.includes('lyricsGenerated: t.lyricsGenerated || false,'));
     ok('...and are read back', page.includes('lyricsGenerated: r.lyricsGenerated || false,'));
-    ok('the song is stamped as asked so the databases are not re-asked at once', /t\.lyricsCheckedAt = Date\.now\(\);/.test(grabAsync('scGenerateLyricsFromAudio')));
+    ok('the song is stamped as asked so the databases are not re-asked at once',
+      /t\.lyricsCheckedAt = Date\.now\(\);/.test(grab('scLyricsAdoptGenerated')));
   }
 
   console.log('\n4. A word is swept for as long as it is sung');
