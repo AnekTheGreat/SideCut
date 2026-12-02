@@ -18,6 +18,189 @@ shipped release's number would make two builds claim one version `--` but everyt
 follows the rule above, and any unpublished work is rolled into the next legal number instead of
 getting a made-up label.
 
+## 85.9.3 (December 2, 2026): every sheet can be translated line for line, and what a song means is a note above the words
+
+**The owner's report**: "also add a way to get the translation and meaning of a song". Half of that
+was already in the app and the other half had never been built.
+
+**TRANSLATE WAS A CHIP THAT MOST SONGS COULD NOT SEE.** `lyricsTranslateBtn` was revealed by
+`looksNonEnglish(currentLyricsText)` - a ratio of letters outside the basic Latin range - so every
+song written in Latin letters in another language (romanised Hindi or Urdu, Spanish, Pidgin, most
+Afrikaans) had no translation offered at all, and the only path to one was the unofficial Google
+endpoint anyway (`doLyricsTranslate`, still there and still keyless). It is now offered on every
+sheet with words: the words of an English song come back as themselves and the chip toggles them
+back, so the offer is never wrong, only occasionally unnecessary.
+
+**AND A SONG'S MEANING WAS NOWHERE IN THE APP.** A listener could follow a Punjabi or Korean line
+by its sound and understand it no better. New `scLyricsExplainMeaning(force)` asks the model the
+app already uses for timing and for writing words from a recording (`_aiGeminiKey`,
+`window.__scGeminiModel()`) for both halves in ONE request: `translation` (an English rendering of
+every sung line, one line for each line of the sheet, same order, `[?]` for a line it cannot make
+out, an empty string when the words are already English) and `meaning` (two to four plain
+paragraphs: what the song is about, the story or argument, the mood, and any idiom, slang, cultural
+or religious reference a listener from outside that language would miss, naming the line it is in),
+plus a one-line `title`. The rules refuse invented biography, invented dates or chart numbers, and
+require ambiguity to be admitted rather than filled in with a story.
+
+**THE SHEET IS NEVER TOUCHED.** The note is a panel ABOVE the words inside `#lyricsContent`
+(`lyricsMeaningPanel`, with `lyricsMeaningHead`, `lyricsMeaningBody` and a close button), not a
+replacement for them: `currentLyricsText`, the stamps, the timing, the auto-scroll and the
+letter-by-letter highlight all carry on exactly as they were, and the function writes nothing to the
+song (no `persistTrackMeta`, no `showLyrics`). The words it sends are stripped of their stamps
+(`scLyricsPlainSheet` over `scStripLrcStamps`) so the model is never handed a timing to agree with.
+
+**THE ANSWER IS READ FORGIVINGLY, AND REFUSED WHEN IT IS NOT AN ANSWER.** A fenced ```` ```json ````
+block, JSON wrapped in prose (first `{` to last `}`), or a plain paragraph are all accepted - a plain
+answer is shown as the meaning rather than thrown away. No key, a sheet with no words, an empty
+answer, and a song that changed while the model was reading (`scLyricsMeaningKey`, the sheet id plus
+the sheet's length and first characters) all write nothing and say why. An empty translation for a
+song the model itself NAMES as another language (or whose letters are outside Latin script) is
+answered with a line pointing at Translate, because romanised words cannot be told from English by
+their letters. One answer is kept per sheet for the session (`scLyricsMeaningCache`); a second tap
+closes the panel, a tap with it closed shows the kept answer, and nothing is persisted to the track
+record - the next launch asks again if it is wanted.
+
+**A `var` NAMED `mBtn` WAS A SYNTAX ERROR, CAUGHT BEFORE THE GATE RAN.** `showLyrics` already
+declares `const mBtn = $('lyricsManualBtn')` further down, so the new block's `var mBtn` would have
+been an early error ("Identifier 'mBtn' has already been declared") that no test would have named
+usefully. It is `mngBtn`; the 10-inline-script parse check in the gate is what found it.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-8593.cjs` passes **81 assertions, 0 failed**. `scLyricsExplainMeaning` is
+the shipped one, cut out of `index.html` and run in a vm with a fake endpoint, a fake DOM and the
+real `escapeHtml`/`scStripLrcStamps`/`looksNonEnglish` beside it: one request to the model the app
+already uses, with the key it already holds; the prompt carries the words without their stamps, in
+order, with the song and artist; it asks for `title`, `language`, `translation` and `meaning` as
+JSON, line-for-line in order, `[?]` for an unclear line, an empty translation for English words, the
+idiom/slang rule, and the ban on invented biography; the panel shows with the answer's own heading
+and both sections, the chip returns to "Meaning". A second tap closes with no second request, a tap
+with it closed shows the kept answer with no request, `force` asks again; a fenced answer, JSON
+wrapped in prose and a plain paragraph are all shown. Refusals: no key (no request, says where the
+key goes), an empty sheet (no request), an empty answer (nothing shown, a message), a song that
+changed mid-request (nothing shown, nothing kept). The hint appears when the model names Hindi and
+sends no translation, appears for a Devanagari sheet with no language field, and does NOT appear for
+an English song. `scLyricsPlainSheet` is driven: stamps gone, words in order, blank lines dropped.
+The page is read where it sits: the chip in the toolbar (before Copy), the panel above `lyricsText`
+with its head, body, close and attribution line, `showLyrics` closing the panel and hiding the chip
+on a new sheet and revealing it on a sheet with words, translation now offered without the
+`looksNonEnglish` condition and with its resting colours restored, `scLyricsSayNotFound` and
+`renderManualLyrics` hiding the panel and both chips, the chip wired to the ask, the close button
+wired to the hide, and the ask proved not to assign `currentLyricsText`, call `showLyrics` or write
+the track record. Release facts: 12 inline-script checks parse (10 scripts), the page and the shell
+cache are 85.9.3, one `85.9.3` entry sits above 85.9.2 with no word the Play channel filters, the
+version is two parts plus one digit, and both OTA bundles carry it.
+**The whole `dev/check-*.cjs` battery was run on this tree and on unmodified `git archive HEAD`: the
+failing set is identical (64 files), every one of them a historical gate pinning its own old version
+- 85.9.2 and this new gate both pass.** Both OTA channels rebuilt to a fixed point
+(`1369687 -> 1369687`) and verify with `--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/updates.json`
+**1369687 bytes**, `ota-play/updates.json` **1369705 bytes**. Page-only: no native change, so the
+APK is not rebuilt.
+
+Not checked, and this is the honest part: **no phone, and no Gemini call was made from this
+sandbox.** The fake endpoint proves what is asked, what is shown and what is refused - not that
+Gemini translates a particular Punjabi or Korean line correctly, nor that its four paragraphs about
+a song are true. A confident wrong reading is exactly what a model produces about lyrics it half
+hears, which is why the panel says who wrote it and the owner can close it. The line-for-line pairing
+relies on the model keeping its own line breaks; a translation that collapses into one block still
+reads, but it no longer sits line against line. Nothing here is saved: reopen the app and the note is
+gone until it is asked for again.
+
+## 85.9.2 (December 2, 2026): the words no database has are written from the recording, and a word's letters are swept for as long as it is sung
+
+**The owner's report**: "SideCut should be able to generate accurate lyrics for songs that don't
+have lyrics fetchable and it should [do] the lyrics letter by letter very accurately". Two asks,
+and the first one had no door at all.
+
+**NOTHING IN THE APP COULD WRITE WORDS, ONLY TIME THEM.** Every lyrics path resolved the same
+way: ask LRCLIB, then lyrics.ovh, then the two Genius-derived fallbacks that have been dead for
+releases, and on a miss say "No lyrics found" and offer Manual. The timing ask (`aiSyncLyrics`)
+already hands Gemini the recording (73.1.3) - but only to place words that came from a database,
+so a song no database carries had exactly one way forward: the owner typing the lyrics in.
+
+**NEW `scGenerateLyricsFromAudio(silent, force)`.** It resolves the sheet's own song (85.3.15's
+`scLyricSong`, the queue only as a fallback), takes its bytes from `scLyricAudioSource` (a library
+file or the read the player already made), and sends the recording inline with a transcription
+prompt: transcribe the vocals in the language and script actually sung, one line per sung phrase
+with the chorus written again each time it returns, only the words (no `[Chorus]` labels, no
+descriptions, no commentary), nothing invented for an instrumental, each line stamped at its first
+sung word, never evenly spaced. The title and artist go along only to spell names correctly.
+
+**THE ANSWER IS FILTERED THE WAY A TIMING IS, PLUS TWO GUARDS OF ITS OWN.** The recording is
+decoded anyway for the timing ask's map, so its rises and its measured quiet breaks are used here
+too: every stamp is snapped onto a real rise (`scSnapRowsToOnsets`) and pulled out of a break
+(`scPullRowsClearOfGaps`). An answer with fewer than four lines, an answer shaped like an even
+split (`scLyricsLookEvenlySpaced`), and a stamp past the song's length (`scRowsLookSane`) are all
+refused. The two new ones are **a chorus is not the song** (an answer whose last line stops before
+a third of the song is refused rather than shown as the words) and **the song must not have moved**
+while the model was listening (`scLyricSong().id` is compared before anything is written).
+
+**WHERE IT IS OFFERED.** `scLyricsSayNotFound` now shows the block: with a key set it asks once per
+song automatically (`scLyricsGenTried`, the `scAiTriedAuto` pattern - never cleared, so a refused
+answer is not asked for on every repaint) and the button (`lyricsGenBtn`, "Write the lyrics from
+this recording (AI)") stays for a forced retry. Without a key the button is hidden and
+`lyricsGenHint` says where the key goes. The words land on the song through `scLyricsPersist`, the
+word timing measured against the old sheet is dropped on both ids (85.6's rule), and the record
+carries `lyricsGenerated` so a database match later can take over and nothing claims the words
+were fetched.
+
+**THE LETTER WAS PACED BY THE GAP, NOT BY THE WORD.** In `scPaceWords` a sung word's letters were
+swept from its own start to the NEXT word's start - or, on the last word of a line, over a fixed
+`SC_WORD_TAIL` of 0.45 s. So after a pause (a line that opens over silence, a held note) a short
+word's letters trickled in over the whole gap, and a held last word lit in half a second and then
+sat still. New pure `scWordSungTo(wordText, fromSec, nextStart, rate)` ends the sweep where the
+word's own singing ends - its syllables at the line's own rate, `0.35 s` floor, `SC_WORD_SPAN_MAX`
+(2.2 s) ceiling - and only ever shortens it when the next word starts sooner. The measured branch
+of `scPaceWords` now reads `litTo = scWordSungTo(...)`; `SC_WORD_TAIL` survives as the fallback for
+a sheet with no next line. `scLetterWeight` also changed: a vowel is 1.45 and a consonant 0.7 (the
+old table gave every Latin letter 1 but a handful of narrow ones, so the `t` before a long vowel
+took the same share of the beat as the vowel), and the CSS fade clamp is 60-160 ms instead of
+80-300 - a 300 ms fade is a letter arriving a third of a second behind the voice; the pacer is
+what sets each letter's moment.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-8592.cjs` passes **77 assertions, 0 failed**. `scGenerateLyricsFromAudio`
+is the shipped one, cut out of `index.html` and run in a vm with a fake Gemini endpoint: the
+request carries the prompt and the recording as inline audio with its own mime type; the prompt
+asks for a transcription, in the sung language and script, one line per phrase, no labels, nothing
+for an instrumental, a stamp per line, never evenly spaced, with the song and artist present; six
+lines are written onto the song, stamped, marked synced and `lyricsGenerated`, snapped once, saved
+once, shown once, the old word timing dropped, and the owner told; a second automatic ask is
+refused while the forced button still runs. Refusals: an even split, an answer that stops a third
+of the way in, prose with no stamps, an empty answer, a song that changed while it was listening -
+all write nothing and save nothing, and the two that speak say why; with no key there is no request
+at all. The panel strings and the wiring are read where they sit, as is `lyricsGenerated` on both
+halves of the track record. `scWordSungTo` and `scLetterWeight` are driven directly: a held last
+word gets 1.5-2.2 s instead of 0.45, a short word after a four-second gap ends inside its own
+second, a sooner next word shortens the sweep, a fast syllable keeps the 0.35 s floor and a very
+long word stops at 2.2 s; a vowel out-weighs its consonants, a narrow consonant is lighter than a
+vowel, a Han character is still one beat and a space still 0.3. The pacer is asserted to read
+`scWordSungTo`, to keep `SC_WORD_TAIL` as the fallback, and the fade clamp's new bounds. Release
+facts: 10 inline scripts parse, the page and the shell cache are 85.9.2, one `85.9.2` entry sits
+above 85.9.1 with no word the Play channel filters, the version is two parts plus one digit, and
+both OTA bundles carry it. **The whole `dev/check-*.cjs` battery was run on this tree and on
+unmodified `git archive HEAD`: the failing set is identical (65 files), every one of them a
+historical gate pinning its own old version - 85.3.15, 85.3.20, 85.3.21, 85.4-85.9.1 and this new
+one all pass.** Both OTA channels rebuilt to a fixed point (`1365277 -> 1365649 -> 1365649`) and
+verify with `--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1365649 bytes**, `ota-play/update.zip` **1365664 bytes**. Page-only: no native change, so the
+APK is not rebuilt.
+
+Not checked, and this is the honest part: **no phone, no song listened to, and no Gemini call was
+made from this sandbox.** The fake endpoint proves what is asked, what is refused and what is
+written - not that Gemini transcribes a particular Punjabi or Korean line correctly, nor how well
+it does on a dense mix. The generation guards can refuse an answer that changed the shape of the
+song (too short, evenly spaced, past its length) but not one that is fluent and wrong; that is
+what the button's forced retry and the Manual editor are for. The letter timing is only as good as
+the word starts it is given (the measured/enhanced-LRC starts of 80.2.8/80.6.8) - this release
+stops the sweep from being stretched or cut short by the gap around the word, it does not add new
+sub-word measurements.
+
 ## 85.9.1 (November 30, 2026): a nearly spelled album name is still the album, and the artist is not glued to it
 
 **The owner's report**, over two screenshots - Albums, and the toast over it: "this keeps

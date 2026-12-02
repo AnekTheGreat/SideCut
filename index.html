@@ -7038,6 +7038,13 @@ html, body{ max-width:100%; overflow-x:hidden; }
         <button id="lyricsTranslateBtn" class="lyrics-btn" style="background:none; border:1px solid var(--line); color:var(--ink-dim); border-radius:6px; padding:3px 8px; font-size:10px; cursor:pointer; white-space:nowrap; flex-shrink:0; display:none;">
           Translate
         </button>
+        <!-- 85.9.3 - WHAT THE SONG SAYS, AND WHAT IT MEANS. One tap asks the model for an
+             English rendering of every sung line and a few plain paragraphs on what the
+             song is about, shown above the words without touching the sheet's own
+             timing or its highlight. -->
+        <button id="lyricsMeaningBtn" class="lyrics-btn" title="Translate this song and say what it is about (AI)" style="background:none; border:1px solid var(--line); color:var(--ink-dim); border-radius:6px; padding:3px 8px; font-size:10px; cursor:pointer; white-space:nowrap; flex-shrink:0; display:none;">
+          Meaning
+        </button>
         <button id="lyricsCopyBtn" class="lyrics-btn" title="Copy these lyrics" style="background:none; border:1px solid var(--line); color:var(--ink-dim); border-radius:6px; padding:3px 8px; font-size:10px; cursor:pointer; white-space:nowrap; flex-shrink:0;">
           Copy
         </button>
@@ -7065,12 +7072,24 @@ html, body{ max-width:100%; overflow-x:hidden; }
         <summary style="cursor:pointer; font-weight:600; color:var(--coral);">Word-by-word and letter-by-letter lyrics</summary>
         <p style="margin:6px 0 0;">Word-by-word lights each word as the music plays. Letter-by-letter goes finer: the letters of the word being sung light in turn, one after the other, and no other word in the sheet is lit at the same time. Both follow the line's own timing, and each word is weighed by how many syllables it really holds - so an English line and a Hindi, Korean or Japanese one move at the same speed, and a song that speeds up or slows down is followed rather than guessed. If a whole line still feels early or late, use the -0.5s / +0.5s buttons beside Auto-scroll: the nudge is saved for that song. Both modes work on every song, timed or not, and both stay on when auto-scroll is off.</p>
       </details>
+      <div id="lyricsMeaningPanel" style="display:none; margin:0 0 12px; padding:11px 13px; background:rgba(122,92,255,0.08); border:1px solid rgba(122,92,255,0.42); border-radius:10px; font-size:12.5px; line-height:1.6; color:var(--ink);">
+        <div style="display:flex; align-items:flex-start; gap:8px; margin-bottom:6px;">
+          <div id="lyricsMeaningHead" style="flex:1; font-weight:700; font-size:12.5px; line-height:1.4; color:#9d86ff;">What this song is about</div>
+          <button id="lyricsMeaningClose" title="Hide this" aria-label="Hide this" style="background:none; border:none; color:var(--ink-dim); font-size:16px; line-height:1; cursor:pointer; padding:0 2px;">×</button>
+        </div>
+        <div id="lyricsMeaningBody" style="white-space:normal;"></div>
+        <div style="margin-top:8px; font-size:10.5px; color:var(--ink-dim); line-height:1.5;">Written by AI from the words on this sheet — check it against the song. Tap Meaning again to hide it.</div>
+      </div>
       <div id="lyricsLoading" style="text-align:center; color:var(--ink-dim); padding:20px 0;">Searching for lyrics…</div>
       <div id="lyricsText" style="display:none;"></div>
       <div id="lyricsNotFound" style="display:none; text-align:center; color:var(--ink-dim); padding:20px 0;">
         <div style="margin-bottom:8px;">No lyrics found</div>
         <div id="lyricsNotFoundWhat" style="font-size:12px; color:var(--ink); margin-bottom:6px; word-break:break-word;"></div>
         <div id="lyricsNotFoundWhy" style="display:none; font-size:11.5px; color:var(--ink); margin-bottom:6px; line-height:1.5;"></div>
+        <div id="lyricsGenWrap" style="margin:12px 0 10px;">
+          <button id="lyricsGenBtn" style="padding:9px 16px; border-radius:9px; border:1px solid #7a5cff; background:none; color:#7a5cff; font-size:12px; font-weight:600; cursor:pointer;">✨ Write the lyrics from this recording (AI)</button>
+          <div id="lyricsGenHint" style="display:none; font-size:11.5px; margin-top:6px; line-height:1.5;">Add a <b>Gemini API key</b> in Settings → Important and SideCut can listen to this recording and write out what is sung — one line per sung phrase, timed to the voice, in the language it is sung in.</div>
+        </div>
         <div style="font-size:11.5px;">Tap <b>↻ Refetch</b> to search by hand — the artist and title there are editable. Or tap <b>Manual</b> and paste the words in yourself: they save with the song.</div>
         <div style="font-size:11.5px;">If the match was wrong, use <b>Lyrics are wrong - turn them off</b>: lyrics go off for this song only, and SideCut stops looking for them.</div>
         <div style="font-size:12px;">A song is filed under its artist, and a same-titled track by someone else is never served as yours — so a small, new or regional artist can simply have no lyrics online yet.</div>
@@ -14063,6 +14082,14 @@ $('crossfadeSlider').addEventListener('input', (e) => {
 
   function scLyricsSayNotFound(artist, title, track){
     scLyricsOffPanelHide();
+    // 85.9.3 - a song with no sheet has nothing to translate and nothing to read: the two
+    // chips and the note about the last song's meaning go with the words.
+    try{
+      scLyricsMeaningHide();
+      var _mNF = $('lyricsMeaningBtn'), _tNF = $('lyricsTranslateBtn');
+      if(_mNF) _mNF.style.display = 'none';
+      if(_tNF) _tNF.style.display = 'none';
+    }catch(_eMeaningNF){}
     try{
       var loading = $('lyricsLoading');
       if(loading) loading.style.display = 'none';
@@ -14106,6 +14133,25 @@ $('crossfadeSlider').addEventListener('input', (e) => {
           mBtnNF.textContent = 'Manual: ' + (lyricsManualActive ? 'On' : 'Off');
         }
       }catch(_eMbnf){}
+      // 85.9.2 - A SONG NO DATABASE HAS IS NOT THE END OF THE ROAD.
+      // The recording is on this device and the model can hear it, so the one state
+      // that used to say "nothing found" now offers to write the words from the song
+      // itself. With a key set it is taken once per song automatically - the same
+      // once-per-sheet rule the timing pass uses, so a refused answer is not asked for
+      // again on every repaint - and the button stays for a retry.
+      try{
+        var _genWrap = $('lyricsGenWrap'), _genBtn = $('lyricsGenBtn'), _genHint = $('lyricsGenHint');
+        if(_genWrap) _genWrap.style.display = '';
+        if(_genBtn){
+          _genBtn.style.display = _aiGeminiKey ? '' : 'none';
+          _genBtn.disabled = false;
+          _genBtn.textContent = '\u2728 Write the lyrics from this recording (AI)';
+        }
+        if(_genHint) _genHint.style.display = _aiGeminiKey ? 'none' : '';
+        if(_aiGeminiKey && track && !track.lyricsOff && !scLyricsGenTried[String(track.id)] && !scLyricsGenBusy){
+          try{ scGenerateLyricsFromAudio(true); }catch(_eGenAuto){}
+        }
+      }catch(_eGenUi){}
       if(what){
         var t = String(title || '').trim(), a = String(artist || '').trim();
         what.textContent = t ? ('Searched: “' + t + '”' + (a ? ' — ' + a : '')) : '';
@@ -14127,6 +14173,7 @@ $('crossfadeSlider').addEventListener('input', (e) => {
     const t = track || allTracks.find(tr => tr.id === lyricsCurrentTrack);
     if(!t){ return; }
     scLyricsOffPanelHide();
+    try{ scLyricsMeaningHide(); }catch(_eMManual){}
     $('lyricsLoading').style.display = 'none';
     $('lyricsText').style.display = 'none';
     $('lyricsNotFound').style.display = 'none';
@@ -14259,6 +14306,137 @@ $('crossfadeSlider').addEventListener('input', (e) => {
     if(!Array.isArray(data) || !Array.isArray(data[0])) throw new Error('bad translate response');
     // data[0] is an array of [translatedChunk, originalChunk, ...] segments.
     return data[0].map(seg => (seg && seg[0]) ? seg[0] : '').join('');
+  }
+
+  // ---------------- 85.9.3 - what the song says, and what it means ----------------
+  //
+  // Translate was one chip that only appeared on a sheet whose letters were outside
+  // Latin script, and a song's MEANING was not in the app at all: words in a language
+  // you do not speak could be followed along by sound and understood no better. One
+  // tap now asks the model that already hears these songs for both halves at once - an
+  // English rendering of every line, and a plain explanation of what the song is about
+  // - and shows them ABOVE the words. The sheet, its timing and its highlight are not
+  // touched: this is a note about the song, not a replacement for it.
+  var scLyricsMeaningBusy = false;
+  var scLyricsMeaningCache = {};
+  function scLyricsMeaningKey(){
+    var sid = '';
+    try{ sid = scLyricSheetId(); }catch(_eMKey){ sid = String(lyricsCurrentTrack || ''); }
+    var sheet = String(currentLyricsText || '');
+    return sid + '|' + sheet.length + '|' + sheet.slice(0, 48);
+  }
+  // The words only: a stamp is where a line starts, not something that was sung, so the
+  // model is never handed the timing to agree with.
+  function scLyricsPlainSheet(text){
+    return String(text || '').split('\n').map(function(line){
+      try{ return scStripLrcStamps(line).trim(); }catch(_eMStrip){ return String(line || '').trim(); }
+    }).filter(function(line){ return !!line; }).join('\n');
+  }
+  function scLyricsMeaningPanel(){ return document.getElementById('lyricsMeaningPanel'); }
+  function scLyricsMeaningHide(){
+    var p = scLyricsMeaningPanel();
+    if(p) p.style.display = 'none';
+  }
+  function scLyricsMeaningWrite(title, translation, meaning){
+    var p = scLyricsMeaningPanel();
+    if(!p) return;
+    var head = document.getElementById('lyricsMeaningHead');
+    var body = document.getElementById('lyricsMeaningBody');
+    if(head) head.textContent = title || 'What this song is about';
+    if(!body) return;
+    function block(label, text){
+      var clean = String(text || '').trim();
+      if(!clean) return '';
+      var paras = clean.split(/\n{2,}/).map(function(par){
+        return '<p style="margin:0 0 8px;">' + escapeHtml(par).replace(/\n/g, '<br>') + '</p>';
+      }).join('');
+      return '<div style="font-size:10.5px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-dim); margin:2px 0 5px;">' +
+        escapeHtml(label) + '</div>' + paras;
+    }
+    var html = block('Translation', translation) + block('Meaning', meaning);
+    body.innerHTML = html || '<p style="margin:0;">The AI had nothing to add for this song.</p>';
+    p.style.display = '';
+  }
+  // One request, two answers. `force` re-asks a song that is already cached or on screen;
+  // the chip itself closes an open panel on a second tap.
+  async function scLyricsExplainMeaning(force){
+    if(!_aiGeminiKey){
+      toast('Add a Gemini API key in Settings \u2192 Important and SideCut can translate this song and say what it is about.', 4200);
+      return false;
+    }
+    var sheet = scLyricsPlainSheet(currentLyricsText);
+    if(!sheet){ toast('There are no lyrics on this sheet to read yet.', 2400); return false; }
+    var p = scLyricsMeaningPanel();
+    if(p && p.style.display !== 'none' && !force){ scLyricsMeaningHide(); return true; }
+    if(scLyricsMeaningBusy){ toast('Still reading this song \u2014 one moment.', 1800); return false; }
+    var key = scLyricsMeaningKey();
+    var cached = scLyricsMeaningCache[key];
+    if(cached && !force){ scLyricsMeaningWrite(cached.title, cached.translation, cached.meaning); return true; }
+    var t = null;
+    try{ t = (typeof scLyricSong === 'function') ? scLyricSong() : null; }catch(_eMSong){ t = null; }
+    if(!t){ try{ t = allTracks.find(function(tr){ return tr.id === lyricsCurrentTrack; }) || null; }catch(_eMFind){ t = null; } }
+    scLyricsMeaningBusy = true;
+    var btn = $('lyricsMeaningBtn');
+    if(btn){ btn.disabled = true; btn.textContent = 'Reading\u2026'; }
+    try{
+      var prompt = 'You are a music writer who explains a song to someone who does not speak its language.\n\n';
+      prompt += 'Song: ' + ((t && t.name) || 'Unknown') + '\nArtist: ' + ((t && t.artist) || 'Unknown') + '\n\n';
+      prompt += 'The words, one line at a time (a [MM:SS.xx] stamp is only where that line starts):\n' + sheet.slice(0, 12000) + '\n\n';
+      prompt += 'Rules:\n';
+      prompt += '- translation: an English translation of every sung line, one line for each line above, in the same order, keeping the line breaks. Mark a line you cannot make out as [?] instead of guessing wildly. If the words are already English, use an empty string\n';
+      prompt += '- meaning: two to four short paragraphs in plain English. Say what the song is about and the story or argument it makes, the mood it carries, and any idiom, slang, cultural or religious reference a listener from outside that language would miss - naming the line it is in\n';
+      prompt += '- If the words are ambiguous or partly unclear, say so instead of inventing a story\n';
+      prompt += '- Never invent facts about the artist, and never give a release date, a chart position or any number you were not given\n';
+      prompt += '- Do not repeat the lyrics as the meaning, and never mention a timestamp\n';
+      prompt += 'Return ONLY JSON: {"title":"what the song is about, under eight words","language":"the language the words are sung in, in English","translation":"...","meaning":"..."}';
+      var resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + window.__scGeminiModel() + ":generateContent?key=" + _aiGeminiKey, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 4096 } })
+      });
+      if(!resp.ok) throw new Error('API error ' + resp.status);
+      var data = await resp.json();
+      var out = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text) || '';
+      var text = String(out).replace(/```[a-z]*\n?/gi, '').trim();
+      if(!text) throw new Error('The AI returned an empty answer');
+      var parsed = null;
+      try{ parsed = JSON.parse(text); }catch(_eMJson){
+        var a = text.indexOf('{'), b = text.lastIndexOf('}');
+        if(a >= 0 && b > a){ try{ parsed = JSON.parse(text.slice(a, b + 1)); }catch(_eMJson2){ parsed = null; } }
+      }
+      var title = 'What this song is about', translation = '', meaning = '', lang = '';
+      if(parsed && typeof parsed === 'object'){
+        translation = String(parsed.translation || '').trim();
+        meaning = String(parsed.meaning || parsed.about || parsed.explanation || '').trim();
+        lang = String(parsed.language || parsed.lang || '').trim();
+        if(parsed.title) title = String(parsed.title).trim();
+        if(!meaning && !translation) meaning = String(parsed.text || '').trim();
+      }
+      // A plain answer is still an answer - shown as the meaning rather than thrown away.
+      if(!meaning && !translation) meaning = text;
+      if(!meaning && !translation) throw new Error('The AI returned nothing to show');
+      // The song may have moved on while the model was reading it.
+      if(scLyricsMeaningKey() !== key) return false;
+      scLyricsMeaningCache[key] = { title: title, translation: translation, meaning: meaning };
+      scLyricsMeaningWrite(title, translation, meaning);
+      // A line-by-line rendering was asked for and did not come back. A sheet written in
+      // Latin letters in another language (romanised Hindi, Spanish) is not "non-English"
+      // by its letters, so the model's own answer about the language is the witness here.
+      if(!translation && (looksNonEnglish(sheet) || (lang && !/^english$/i.test(lang)))){
+        try{
+          var body = document.getElementById('lyricsMeaningBody');
+          if(body) body.insertAdjacentHTML('beforeend', '<p style="margin:8px 0 0; font-size:11.5px; color:var(--ink-dim);">No line-by-line translation came back for this sheet \u2014 tap Translate to English for one.</p>');
+        }catch(_eMHint){}
+      }
+      return true;
+    }catch(e){
+      console.error('Song meaning failed:', e);
+      toast('Could not read this song\u2019s meaning: ' + (e.message || 'Unknown error'), 3600);
+      return false;
+    }finally{
+      scLyricsMeaningBusy = false;
+      if(btn){ btn.disabled = false; btn.textContent = 'Meaning'; }
+    }
   }
   // Throttle manual scrolling so the autoscroll doesn't immediately yank the
   // view back — give the user a short grace window after they scroll by hand.
@@ -15216,7 +15394,20 @@ $('crossfadeSlider').addEventListener('input', (e) => {
       currentLyricsText = lyrics;
       currentLyricsSynced = isSynced;
       lyricsTranslated = false;
-      if(tBtn){ tBtn.textContent = 'Translate to English'; tBtn.style.display = 'none'; }
+      // 85.9.3 - a new sheet starts with the translation and the meaning closed, and
+      // both chips are reset to their resting label: a panel for the last song must not
+      // sit over this one's words.
+      if(tBtn){
+        tBtn.textContent = 'Translate to English';
+        tBtn.style.display = 'none';
+        tBtn.style.borderColor = 'var(--line)';
+        tBtn.style.color = 'var(--ink-dim)';
+      }
+      try{ scLyricsMeaningHide(); }catch(_eMReset){}
+      try{
+        var _mReset = $('lyricsMeaningBtn');
+        if(_mReset){ _mReset.disabled = false; _mReset.textContent = 'Meaning'; _mReset.style.display = 'none'; }
+      }catch(_eMBtnReset){}
       // 70.1.3: word-by-word lyrics used to need Premium to even appear.
       $('lyricsWordBtn').style.display = '';
       // 71.4 - the second highlight chip is offered for every song that has
@@ -15243,8 +15434,26 @@ $('crossfadeSlider').addEventListener('input', (e) => {
       setTimeout(function(){ isProgrammaticScroll = false; }, 100);
     }
 
-    // Only offer "Translate to English" when the lyrics aren't already English.
-    if(tBtn && !lyricsTranslated && looksNonEnglish(currentLyricsText)) tBtn.style.display = '';
+    // 85.9.3 - THE TRANSLATION IS OFFERED ON EVERY SHEET. It used to appear only when the
+    // letters were outside Latin script, so a song written in Latin letters in another
+    // language - romanised Hindi or Urdu, Spanish, Pidgin - had no translation at all.
+    // A sheet that is already English answers with its own words and the chip still
+    // brings them back, so the offer is never wrong, only occasionally unnecessary.
+    if(tBtn && !lyricsTranslated){
+      tBtn.style.display = '';
+      tBtn.textContent = 'Translate to English';
+      tBtn.style.borderColor = 'var(--line)';
+      tBtn.style.color = 'var(--ink-dim)';
+    }
+    // ...and so is what the song means, which needs a key rather than a language guess.
+    try{
+      var mngBtn = $('lyricsMeaningBtn');
+      if(mngBtn && !suppressTranslateReset){
+        mngBtn.style.display = '';
+        mngBtn.disabled = false;
+        mngBtn.textContent = 'Meaning';
+      }
+    }catch(_eMeaningBtn){}
 
     // Manual-lyrics toggle: visible whenever a track is loaded; label reflects state.
     const mBtn = $('lyricsManualBtn');
@@ -15694,6 +15903,152 @@ $('crossfadeSlider').addEventListener('input', (e) => {
     }
   }
 
+  // ─── 85.9.2 - THE WORDS NOBODY HAS, WRITTEN FROM THE RECORDING ───────────────
+  //
+  // Everything above this line can only TIME words that already exist. A song no
+  // database carries - a brand-new release, a regional cut, an unreleased take - had
+  // exactly one way forward: typing the words in by hand (Manual). The recording is
+  // the one source that always has the song, and the model is already handed that
+  // recording to time a sheet (73.1.3). This asks it for the words as well: one line
+  // per sung phrase, in the language and script actually sung, each line stamped at
+  // the moment its singing starts, and nothing invented for an instrumental.
+  //
+  // The answer is still a model's, so every guard the timing ask has applies: an
+  // answer shaped like an even split is refused (it means the model did not listen),
+  // a sheet that stops a third of the way into the song is refused (a chorus is not
+  // the song), every stamp is snapped onto a real rise in the recording and out of
+  // its measured breaks, and nothing is written if the song moved on while it was
+  // listening. The words are marked `lyricsGenerated`, so a database that has them
+  // later can still take over and the app never pretends they were fetched.
+  var scLyricsGenBusy = false;
+  var scLyricsGenTried = {};
+  async function scGenerateLyricsFromAudio(silent, force){
+    if(!_aiGeminiKey){
+      if(!silent) toast('Add a Gemini API key in Settings to write lyrics from a recording.');
+      return false;
+    }
+    if(scLyricsGenBusy){ if(!silent) toast('Still listening to this song \u2014 one moment.', 1800); return false; }
+    var t = null;
+    try{ t = (typeof scLyricSong === 'function') ? scLyricSong() : null; }catch(_eGenSong){ t = null; }
+    if(!t){ try{ t = allTracks.find(function(tr){ return tr.id === queue[queueIndex]; }) || null; }catch(_eGenQ){ t = null; } }
+    if(!t){ if(!silent) toast('No song to listen to.'); return false; }
+    if(t.lyricsOff){ if(!silent) toast('Lyrics are off for this song.'); return false; }
+    var sid = String(t.id);
+    // One automatic ask per song per session, whatever it answers. The button passes
+    // `force`, so a song the model could not read can always be asked again by hand.
+    if(!force && scLyricsGenTried[sid]) return false;
+    scLyricsGenTried[sid] = 1;
+    var src = null;
+    try{ src = await scLyricAudioSource(); }catch(_eGenSrc){ src = null; }
+    if(!src || !src.blob || !src.blob.size){
+      if(!silent) toast("This song's recording is not on the device yet \u2014 try again once it is.", 3200);
+      return false;
+    }
+    scLyricsGenBusy = true;
+    var btn = $('lyricsGenBtn');
+    if(btn){ btn.disabled = true; btn.textContent = 'Listening\u2026'; }
+    try{
+      var arr = await blobToArrayBufferFallbackCrop(src.blob);
+      if(!arr || !arr.byteLength) return false;
+      var b64 = scBytesToBase64(arr);
+      if(b64.length > 18000000){ if(!silent) toast('This recording is too long to write out in one pass.', 3200); return false; }
+      var mime = (src.blob && src.blob.type) || t.mime || 'audio/mpeg';
+      if(!/^audio\//.test(mime)) mime = 'audio/mpeg';
+      var audioPart = { inline_data: { mime_type: mime, data: b64 } };
+      // The recording's own rises and breaks, from the same measurement the timing ask
+      // uses - the map that keeps a line off an instrumental.
+      var env = null, gaps = [], dur = Number(src.duration) || Number(t.duration) || 0;
+      try{
+        var gctx = new (window.AudioContext || window.webkitAudioContext)();
+        var gbuf = null;
+        try{ gbuf = await gctx.decodeAudioData(arr.slice(0)); }catch(_eGenDec){ gbuf = null; }
+        try{ gctx.close(); }catch(_eGenClose){}
+        if(gbuf){
+          env = scOnsetEnvelope(gbuf);
+          if(gbuf.duration > 0) dur = gbuf.duration;
+          gaps = scFindQuietGaps(env, SC_ONSET_HOP, dur);
+        }
+      }catch(_eGenEnv){ env = null; gaps = []; }
+      var prompt = 'You are a lyrics transcription engine. The recording of a song is attached. Write down the words that are actually sung in it.\n\n';
+      prompt += 'Rules:\n';
+      prompt += '- Transcribe the vocals in the language and the script they are sung in. Never translate, never romanise, never paraphrase and never tidy a line into different words\n';
+      prompt += '- One line for each sung phrase, in the order it is sung, and a chorus written again every time it comes back\n';
+      prompt += '- Only the words: no descriptions of the music, no [Chorus] or [Verse] labels, no (x2), no commentary, no speaker names\n';
+      prompt += '- Do not invent words for an instrumental section or a silence; leave that stretch out\n';
+      prompt += '- Spell names and words the normal way in that language; the title and artist below are only there to spell names correctly\n';
+      prompt += '- Give every line its own timestamp [MM:SS.xx] at the exact moment its first word is sung\n';
+      prompt += '- The first line belongs at the first sung word, however long the intro before it is\n';
+      prompt += '- Never space the lines evenly: follow the voice, its pauses and its tempo changes\n\n';
+      prompt += 'Song: ' + (t.name || 'Unknown') + '\nArtist: ' + (t.artist || 'Unknown') + '\nDuration: ' + Math.round(dur) + ' seconds\n\n';
+      prompt += 'Return ONLY the LRC lines, one timestamp per line, no explanation.';
+      var resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + window.__scGeminiModel() + ":generateContent?key=" + _aiGeminiKey, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, audioPart] }], generationConfig: { temperature: 0.1, maxOutputTokens: 8192 } })
+      });
+      if(!resp.ok) throw new Error('API error ' + resp.status);
+      var data = await resp.json();
+      var out = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text) || '';
+      var text = String(out).replace(/```[a-z]*\n?/gi, '').trim();
+      var rows = scParseLrcLines(text).filter(function(r){ return r && String(r.text || '').trim(); });
+      if(rows.length < 4 || !scRowsLookSane(rows, dur)){
+        if(!silent) toast('The AI could not make out enough of the words in this recording.', 3400);
+        return false;
+      }
+      // A CHORUS IS NOT THE SONG. A model that only knows the chorus answers with a
+      // handful of lines that stop a third of the way in - refused, not shown.
+      if(dur > 20 && rows[rows.length - 1].t < dur * 0.3){
+        if(!silent) toast('The AI only heard part of this song \u2014 nothing was saved.', 3400);
+        return false;
+      }
+      if(scLyricsLookEvenlySpaced(scFormatLrcRows(rows))){
+        if(!silent) toast('The AI spaced the lines evenly instead of following the voice \u2014 nothing was saved.', 3600);
+        return false;
+      }
+      // The model names the line, the recording says the time - exactly as for a
+      // timing ask: out of the measured breaks, onto the nearest real rise.
+      if(env){
+        var cleared = gaps.length ? scPullRowsClearOfGaps(rows, gaps) : rows;
+        var snapped = scSnapRowsToOnsets(cleared, env, SC_ONSET_HOP, 0.9, gaps);
+        if(scRowsLookSane(snapped, dur)) rows = snapped;
+      }
+      // The song may have moved on while it was listening.
+      var still = null;
+      try{ still = scLyricSong(); }catch(_eGenStill){ still = null; }
+      if(!still || String(still.id) !== sid) return false;
+      text = scFormatLrcRows(rows);
+      t.lyrics = text;
+      t.lyricsSynced = true;
+      t.lyricsGenerated = true;
+      t.lyricsCheckedAt = Date.now();
+      // A new line timing makes any word timing measured against the old one stale.
+      try{
+        var ids = [sid];
+        if(typeof scWordTrackId === 'function'){
+          var wtid = scWordTrackId();
+          if(wtid && String(wtid) !== String(sid)) ids.push(String(wtid));
+        }
+        for(var wi = 0; wi < ids.length; wi++){
+          try{ delete scWordTimes[ids[wi]]; }catch(_eGenWordDrop){}
+          try{ dbPut('meta', { key: 'lyricWords_' + ids[wi], value: null }); }catch(_eGenWordDb){}
+        }
+      }catch(_eGenWordClear){}
+      try{ scLyricsPersist(t); }catch(_eGenPersist){}
+      currentLyricsText = text;
+      currentLyricsSynced = true;
+      showLyrics(text, true);
+      toast('Lyrics written from this recording \u2014 check them once against the voice', 3800);
+      return true;
+    } catch(e){
+      console.error('Lyric generation failed:', e);
+      if(!silent) toast('Could not write lyrics from this recording: ' + (e.message || 'Unknown error'), 3600);
+      return false;
+    } finally {
+      scLyricsGenBusy = false;
+      if(btn){ btn.disabled = false; btn.textContent = '\u2728 Write the lyrics from this recording (AI)'; }
+    }
+  }
+
   // Wire up highlight + AI sync buttons
   setTimeout(function() {
     var hlBtn = $("lyricsHighlightBtn");
@@ -15706,6 +16061,11 @@ $('crossfadeSlider').addEventListener('input', (e) => {
     }
     var aiBtn = $("lyricsAiSyncBtn");
     if (aiBtn) { aiBtn.addEventListener("click", function() { aiSyncLyrics(); }); }
+    // 85.9.2 - the button on the "nothing found" panel asks for the words from the
+    // recording itself. It forces, so a song the automatic pass could not read can be
+    // tried again as many times as the owner likes.
+    var genBtn = $("lyricsGenBtn");
+    if (genBtn) { genBtn.addEventListener("click", function() { scGenerateLyricsFromAudio(false, true); }); }
   }, 200);
 
   // THE LYRIC CLOCK IS WHATEVER IS ACTUALLY SOUNDING. A deck song is the usual one. With
@@ -16068,9 +16428,16 @@ function startLyricsAutoScroll(keepPos, noReset) {
     var c = String(ch || '');
     if(!c) return 1;
     if(/^\s+$/.test(c)) return 0.3;
+    // 85.9.2 - A VOWEL IS SUNG, A CONSONANT IS PASSED THROUGH. The table gave every
+    // Latin letter 1 except a handful of narrow ones, so the 't' before a long vowel
+    // took the same share of the beat as the vowel itself: the light reached the end
+    // of the word while the singer was still on its first syllable. The vowel now
+    // holds the light and the consonants around it hand it over quickly.
+    if(/[aeiouyAEIOUY]/.test(c)) return 1.45;
     if(/[iljtfIr!.,:;'|]/.test(c)) return 0.45;
-    if(/[mwMW]/.test(c)) return 1.35;
-    if(/[A-Za-z0-9]/.test(c)) return 1;
+    if(/[mwMW]/.test(c)) return 1.2;
+    if(/[0-9]/.test(c)) return 1;
+    if(/[A-Za-z]/.test(c)) return 0.7;
     // CJK, kana, Hangul, Thai and other abugidas: every written character is one
     // sound/beat, so they deserve the same weight as an average Latin letter.
     // The old 0.6 made each CJK letter 40% lighter, so the letter wave swept
@@ -16123,7 +16490,10 @@ function startLyricsAutoScroll(keepPos, noReset) {
     // first letter". The delay is gone, and WHEN a letter lights is the pacer's job
     // again. What is sized here is how long each letter takes to fade, from the
     // word's own window, so a fast word sweeps instead of lighting as one block.
-    var fade = Math.max(80, Math.min(300, Math.round(step * 2.4)));
+    // 85.9.2 - the fade is smoothing, not pacing. At 300ms a letter came up a third
+    // of a second after it was lit, which is a letter arriving behind the voice; the
+    // sweep itself is the pacing (the pacer sets each letter's own moment).
+    var fade = Math.max(60, Math.min(160, Math.round(step * 1.6)));
     if(wordEl.dataset.letters !== '1' || wordEl.dataset.letterMs !== String(Math.round(step)) || wordEl.dataset.letterFade !== String(fade)){
       var txt = wordEl.textContent || '';
       if(!txt) return [];
@@ -16624,6 +16994,25 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
     return idx;
   }
+  // 85.9.2 - HOW LONG A WORD IS SUNG, not how far away the next word is.
+  //
+  // The letters of the sung word were swept from its own start to the NEXT word's
+  // start - or, on the last word of a line, over a fixed SC_WORD_TAIL. Both are the
+  // wrong number: after a pause the next word can be four seconds away, so a short
+  // word's letters trickled in over three of them, and a held final word lit in half
+  // a second and then sat still. The sweep ends where the word's own singing ends -
+  // its syllables at the line's own rate, with a generous ceiling - and is only ever
+  // shortened by the next word starting sooner.
+  var SC_WORD_SPAN_MAX = 2.2;
+  function scWordSungTo(wordText, fromSec, nextStart, rate){
+    var from = Number(fromSec) || 0;
+    var per = Number(rate) > 0 ? Number(rate) : 4;
+    var units = Math.max(1, Number(scSyllableCount(String(wordText || ''))) || 1);
+    var span = Math.max(0.35, Math.min(SC_WORD_SPAN_MAX, (units / per) * 1.8));
+    var next = Number(nextStart);
+    if(isFinite(next) && next > from + 0.04 && next - from < span) span = next - from;
+    return from + Math.max(0.04, span);
+  }
   function scPaceWords(lineEl, fromSec, toSec, nowSec){
     if(!lineEl) return;
     const words = scEnsureWordSpans(lineEl);
@@ -16705,9 +17094,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
       if(pick >= 0){
         litIdx = pick;
         litFrom = starts[pick];
-        litTo = (pick + 1 < starts.length)
-          ? Math.max(litFrom + 0.04, starts[pick + 1])
-          : litFrom + SC_WORD_TAIL;
+        // The window this word's letters are swept over: its own sung length, never
+        // the whole gap to the next word (85.9.2 - scWordSungTo).
+        var nextAt = (pick + 1 < starts.length)
+          ? starts[pick + 1]
+          : (toSec > litFrom ? toSec : litFrom + SC_WORD_TAIL);
+        litTo = scWordSungTo(words[pick].textContent, litFrom, nextAt, rate);
       } else {
         // The row is current but its first word is sung a beat later: light the first
         // word for that stretch instead of leaving the whole line unlit.
@@ -24490,6 +24882,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   });
 
   $('lyricsTranslateBtn').addEventListener('click', () => translateLyricsToEnglish());
+  // 85.9.3 - one tap for both halves: the line-by-line English and what the song is about.
+  try{
+    $('lyricsMeaningBtn').addEventListener('click', function(){ scLyricsExplainMeaning(false); });
+    var _meaningCloseBtn = $('lyricsMeaningClose');
+    if(_meaningCloseBtn) _meaningCloseBtn.addEventListener('click', function(e){ e.stopPropagation(); scLyricsMeaningHide(); });
+  }catch(_eMeaningWire){}
   // 72.9 - copy the lyrics that are on screen. Sharing a lyric or pasting it
   // somewhere else meant selecting a long block by hand on a phone; this is one
   // tap, and it uses the same clipboard path the share-code sheet already does.
@@ -25390,7 +25788,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '85.9.1';
+  const APP_VERSION = '85.9.3';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -26100,6 +26498,24 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 81.6 - THE HEADPHONES' BUTTONS WORK AFTER A PAUSE.
   // 82 - CROPPING BY THE NUMBER, AND A SPEED THAT BELONGS TO ONE SONG.
   // 83 - THE SPEED IS THE SONG'S, IN THE SONG'S SETTINGS, AND THE MIXES CARRY IT.
+  // 85.9.3 - WHAT THE SONG SAYS, AND WHAT IT MEANS.
+    { version: '85.9.3', date: 'December 2, 2026', title: 'Any song on the lyrics sheet can be translated into English and explained in a few plain paragraphs, in one tap', items: [
+      'A Meaning chip beside Translate asks the AI what the song is about and shows it above the words: the story or argument it makes, the mood it carries, and any idiom, slang or cultural reference someone outside that language would miss - naming the line it is in.',
+      'The same answer brings a line-by-line English translation of every sung line, so a song in a language you do not read can be understood and not only heard. A line the AI could not make out is marked rather than guessed.',
+      'Translation is offered on every sheet now, not only where the letters are outside the Latin alphabet - a song written in Latin letters in another language (romanised Hindi or Urdu, Spanish, Pidgin) had no way to ask before.',
+      'The note sits above the words and never replaces them: the sheet, its timings and the letter-by-letter highlight carry on exactly as they were, and a second tap hides it.',
+      'It uses the same Gemini API key as the AI timing and the words written from a recording. A song whose words are already English gets the meaning on its own, with no pointless translation.',
+      'Nothing else changes: the player, the film tab, the rail and the album sort are untouched.'
+    ] },
+  // 85.9.2 - THE WORDS NOBODY HAS, AND THE LETTER ON THE VOICE.
+    { version: '85.9.2', date: 'December 2, 2026', title: 'A song no lyrics database has is written out from its own recording, and letter-by-letter follows the word being sung instead of the gap after it', items: [
+      'A song that no lyrics database carries is no longer the end of the road. With a Gemini API key set, the lyrics sheet offers to listen to the recording and write the words out itself - one line per sung phrase, in the language and script actually sung, each line stamped at the moment its singing starts.',
+      'It is offered by itself once per song when a key is set, and the button stays for a retry. Every timestamp is snapped onto a real rise in the recording and out of its measured breaks, an answer that only spaces the lines evenly is refused, and an answer that stops a third of the way into the song is refused as a chorus rather than the song.',
+      'Words written this way are marked as written from the recording, so a database that has the song later can still take over, and nothing pretends they were fetched.',
+      'Letter-by-letter no longer crawls through the silence before the next word: a word\u2019s letters are swept over the length that word is actually sung, so a held last word is no longer over in half a second and a short word after a pause is no longer stretched across it.',
+      'Vowels now hold the light longer than the consonants around them and the glow is quicker, so the letter that is lit is the letter being heard.',
+      'The music video, the player, the rail, the album sort and the rest of the app are untouched.'
+    ] },
   // 85.9.1 - A NEARLY SPELLED ALBUM NAME IS STILL THE ALBUM.
     { version: '85.9.1', date: 'November 30, 2026', title: 'Sorting an album into its real order finds a record whose name is spelled a little differently, and no longer hides it behind the artist', items: [
       'Sorting an album from its three dots now finds the record when the store spells the name a little differently - a curly apostrophe where the file has a backtick, an added Deluxe Edition, a word in another order.',
@@ -33203,6 +33619,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
       releaseDate: t.releaseDate || null,
       notes: t.notes || '',
       lyrics: t.lyrics || null, lyricsSynced: t.lyricsSynced || false,
+      // 85.9.2 - words written from the recording itself, so a later database match
+      // can replace them and nothing claims they were fetched.
+      lyricsGenerated: t.lyricsGenerated || false,
       // 73.1.3 - whether the user pinned these timings by hand (Line up). A
       // hand-pinned timing is never re-measured, so the flag has to survive a
       // restart alongside the words it belongs to.
@@ -33488,6 +33907,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
             lyrics: r.lyrics || null,
             lyricsSynced: r.lyricsSynced || false,
             lyricsAligned: r.lyricsAligned || false,
+            lyricsGenerated: r.lyricsGenerated || false,
             lyricsCheckedAt: r.lyricsCheckedAt || null,
             
             // Track if user manually edited the name/artist - watermark won't override
