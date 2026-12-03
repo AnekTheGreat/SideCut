@@ -14,6 +14,12 @@
 // songs are chosen and in what order, which year each number belongs to, when the Wrap tab is
 // allowed to exist, and that the background pass is chained the way it claims.
 //
+// 90.0.3 repinned this harness to the number now shipped and to the contract that release
+// changed: the For You card moved out of the page and into the wall of bubbles, straight under
+// Listening stats, it opens on a tap, and a mix is measured in hours (SC_REC_TARGET_SEC and
+// friends) instead of twenty songs. The wrap, the lyrics pass and the rest of the drives are
+// exactly what they were.
+//
 //   node dev/check-9002.cjs
 const fs = require('fs');
 const vm = require('vm');
@@ -48,8 +54,9 @@ const constant = (name) => {
 
 const REC_FNS = [
   'scRecFold', 'scRecGenreGet', 'scRecGenreSet', 'scRecPlayable', 'scRecGenres',
-  'scRecSeed', 'scRecRng', 'scRecCandidates', 'scRecScore', 'scRecFlow', 'scRecPick',
-  'scRecTitle', 'scRecRefresh', 'scRecOpen', 'scRecPlay', 'scRecMountBar'
+  'scRecSeed', 'scRecRng', 'scRecCandidates', 'scRecScore', 'scRecSpan', 'scRecFit',
+  'scRecFlow', 'scRecPick', 'scRecTitle', 'scRecRefresh', 'scRecOpen', 'scRecPlay',
+  'scRecMountBar'
 ];
 const YEAR_FNS = [
   'scWrapYear', 'scWrapIsDecember', 'scWrapWhen', 'scWrapNum', 'scWrapMonthYear',
@@ -124,7 +131,11 @@ function makeWorld(opts) {
   const src = [
     'var SC_REC_VIEW = ' + constant('SC_REC_VIEW') + ';',
     'var SC_REC_GENRE_KEY = ' + constant('SC_REC_GENRE_KEY') + ';',
-    'var SC_REC_SIZE = ' + constant('SC_REC_SIZE') + ';',
+    'var SC_REC_TARGET_SEC = ' + constant('SC_REC_TARGET_SEC') + ';',
+    'var SC_REC_MIN_SEC = ' + constant('SC_REC_MIN_SEC') + ';',
+    'var SC_REC_MAX_SEC = ' + constant('SC_REC_MAX_SEC') + ';',
+    'var SC_REC_GUESS_SEC = ' + constant('SC_REC_GUESS_SEC') + ';',
+    'var SC_REC_MAX_TRACKS = ' + constant('SC_REC_MAX_TRACKS') + ';',
     'var scRecNonce = 0, scRecPickCache = null;',
     'var SC_WRAP_YEARS_KEY = ' + constant('SC_WRAP_YEARS_KEY') + ';',
     'var SC_WRAP_KEEP_YEARS = ' + constant('SC_WRAP_KEEP_YEARS') + ';',
@@ -208,7 +219,7 @@ console.log('1. For You is built from this phone, and flows');
   ctx.allTracks = LIB.tracks.concat([noFile]);
   const p = ctx.scRecPick();
   ok('never a song this phone cannot play', p.indexOf('ghost') === -1);
-  ok('a mix is capped at twenty songs', p.length === 20, p.length);
+  ok('a library shorter than the aim gives every song it can play', p.length === 24, p.length);
   ok('...with no id twice', new Set(p).size === p.length);
   ok('...and every id is in the library', p.every(id => id !== 'ghost'));
   ok('the same day builds the same mix', JSON.stringify(ctx.scRecPick()) === JSON.stringify(p));
@@ -274,6 +285,53 @@ console.log('\n2. ...and it flows');
   const genres = new Set(picked.map(id => map.get(id).genre));
   ok('a mix with no genre asked for can hold more than one genre', genres.size > 1, [...genres].join(','));
   ok('the mix is not simply the library order', picked.join(',') !== LIB.tracks.slice(0, 20).map(t => t.id).join(','));
+}
+
+console.log('\n1b. A mix is one playlist with a length, not a count');
+{
+  function libOf(n, sec) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      out.push({ id: 'd' + i, file: 'f' + i, name: 'D' + i, artist: 'A' + (i % 7),
+        genre: 'pop', duration: sec, playCount: i % 3 });
+    }
+    return out;
+  }
+  const w = makeWorld();
+  w.set({ tracks: libOf(80, 240) });
+  const pick = w.ctx.scRecPick();
+  const span = pick.length * 240;
+  ok('a mix runs for hours, not a fixed count', span >= 3600 && span <= 14400, span + ' sec in ' + pick.length + ' songs');
+  ok('...reaching for the two and a half hour aim', span >= 9000, span);
+  ok('...so it does not take the whole library', pick.length < 80, pick.length);
+
+  const wBig = makeWorld();
+  wBig.set({ tracks: libOf(400, 180) });
+  const pBig = wBig.ctx.scRecPick();
+  const sBig = pBig.length * 180;
+  ok('a very large library still stops inside four hours', sBig <= 14400, pBig.length + ' songs / ' + sBig + ' sec');
+  ok('...and never under an hour', sBig >= 3600, sBig);
+
+  const wSmall = makeWorld();
+  wSmall.set({ tracks: libOf(5, 300) });
+  ok('a library too short for an hour gives every song it can play', wSmall.ctx.scRecPick().length === 5);
+
+  const wGuess = makeWorld();
+  ok('a song whose length was never read is counted at a guess, not as nothing',
+    wGuess.ctx.scRecSpan([{ duration: 0 }, {}, { duration: 300 }]) === 720,
+    wGuess.ctx.scRecSpan([{ duration: 0 }, {}, { duration: 300 }]));
+
+  const wLong = makeWorld();
+  const longLib = [{ id: 'movie', file: 'm', name: 'A Film', artist: 'A', genre: 'pop', duration: 5 * 3600 }]
+    .concat(libOf(40, 240));
+  wLong.set({ tracks: longLib });
+  const pLong = wLong.ctx.scRecPick();
+  ok('a five-hour file does not swallow the mix', pLong.indexOf('movie') === -1, pLong.length + ' songs');
+  ok('...and what is left still runs for hours', pLong.length * 240 >= 9000, pLong.length * 240);
+
+  const wOnly = makeWorld();
+  wOnly.set({ tracks: [{ id: 'solo', file: 's', name: 'Solo', artist: 'A', genre: 'pop', duration: 4.5 * 3600 }] });
+  ok('a library of one long file still gets a mix', wOnly.ctx.scRecPick().indexOf('solo') !== -1);
 }
 
 console.log('\n3. The tab, the view and the genre rail are wired');
@@ -458,21 +516,34 @@ console.log('\n7. Lyrics and the film belong to the song they were asked about')
   ok('...and the in-song guard is unchanged', /scVideoState\.songKey && onNow/.test(grab('scVideoLoad')));
 }
 
-console.log('\n8. Home opens with the mix');
+console.log('\n8. The mix sits under the listening stats, and opens');
 {
-  ok('the card is in the markup, before the bubbles',
-    page.indexOf('id="homeHero"') > 0 && page.indexOf('id="homeHero"') < page.indexOf('id="homeBubbles"'));
-  ok('...with a genre line, a title, a sub, three songs and two buttons',
+  const home = grab('renderHome');
+  ok('the card is built into the wall of bubbles, not a block above it',
+    /const heroCardHtml = `/.test(home) && /bubbles\.innerHTML = gridHtml/.test(home));
+  ok('...and spliced in right after the listening stats bubble',
+    home.indexOf("indexOf('stats')") > 0 &&
+    /gridParts\.splice\(\(statsAt < 0 \? -1 : statsAt\) \+ 1, 0, heroCardHtml\)/.test(home));
+  ok('...with the top of the wall as the fallback when that bubble is hidden',
+    /statsAt < 0 \? -1 : statsAt/.test(home));
+  ok('...with a genre line, a title, a sub, the first songs and two buttons',
     ['homeHeroGenre', 'homeHeroTitle', 'homeHeroSub', 'homeHeroSongs', 'homeHeroPlay', 'homeHeroOpen']
-      .every(id => page.includes('id="' + id + '"')));
+      .every(id => home.includes('id="' + id + '"')));
+  ok('...and it is not a bubble, so the drag and the size chips cannot take it',
+    home.indexOf('id="homeHero"') > 0 && !/class="home-bubble[^"]*"[^>]*id="homeHero"/.test(page));
+  ok('the card is filled after the wall is built, and on every paint',
+    /try\{ renderHomeHero\(totalTracks\); \}catch\(_eHero2\)\{\}/.test(home) &&
+    /try\{ renderHomeHero\(totalTracks\); \}catch\(_eHero\)\{\}/.test(home));
   const fn = grab('renderHomeHero');
   ok('the card reads the same pick the playlist does', /scRecPick\(\)/.test(fn));
   ok('...Play starts the mix', /scRecPlay\(\)/.test(fn));
-  ok('...Open goes to the playlist', /scRecOpen\(\)/.test(fn));
+  ok('...the whole card opens the playlist', /hero\.addEventListener\('click'/.test(fn) && /scRecOpen\(\)/.test(fn));
+  ok('...and a tap on Play or Open is not doubled', /closest\('button'\)/.test(fn));
+  ok('...it says how long the mix runs', /fmtHomeDuration\(scRecSpan\(looked\)\)/.test(fn));
   ok('...a song name is escaped before it is drawn', /escapeHtml\(String\(t\.name/.test(fn));
   ok('...an empty library gets a disabled button, not a broken mix', /pBtn\.disabled = true/.test(fn));
-  ok('Home renders it on every paint', /try\{ renderHomeHero\(totalTracks\); \}/.test(grab('renderHome')));
-  ok('the card has its own styles', /#homeHero\{/.test(page) && /\.rec-chip\.on\{/.test(page));
+  ok('the card has its own styles, including the full-width slot in the wall',
+    /#homeHero\{/.test(page) && /#homeBubbles > #homeHero\{ grid-column:1 \/ -1/.test(page));
   ok('the greeting still comes first on the page', page.indexOf('id="homeGreeting"') < page.indexOf('id="homeHero"'));
 }
 
@@ -486,21 +557,24 @@ console.log('\n9. The release itself');
   }
   ok('every inline script parses (' + scripts + ' scripts)', bad === 0, bad + ' failures');
 
+  // 90.0.3 repinned the release facts to the number now shipped. The notes assertions that
+  // follow name 90.0.3 because that is this harness's own entry; everything they check about
+  // it (one entry, six lines, above 90.0.2, no filtered word) is unchanged.
   const vPage = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-  ok('the page is 90.0.2', vPage === '90.0.2', vPage);
+  ok('the page is 90.0.3', vPage === '90.0.3', vPage);
   ok('...three parts with the third a single digit', /^\d+\.\d+\.\d$/.test(String(vPage)), vPage);
   ok('the shell cache carries the same version', sw.includes('sidecut-shell-v' + vPage), vPage);
-  ok('the notes carry this release', page.includes("version: '90.0.2'"));
-  ok('...above the 90.0.1 entry',
-    page.indexOf("version: '90.0.2'") < page.indexOf("version: '90.0.1'"));
-  const entry = page.slice(page.indexOf("version: '90.0.2'"), page.indexOf("version: '90.0.1'"));
+  ok('the notes carry this release', page.includes("version: '90.0.3'"));
+  ok('...above the 90.0.2 entry',
+    page.indexOf("version: '90.0.3'") < page.indexOf("version: '90.0.2'"));
+  const entry = page.slice(page.indexOf("version: '90.0.3'"), page.indexOf("version: '90.0.2'"));
   ok('...with no word the Play channel filters',
     !/(streaming|streams?\b|from the source|pinned artist)/i.test(entry),
     (entry.match(/(streaming|streams?\b|from the source|pinned artist)/i) || [])[0]);
   const items = entry.split('\n').filter(l => /^      '/.test(l)).length;
   ok('...and six lines saying what changed', items === 6, items);
-  ok('...naming the mix, the wrap, January and the background pass',
-    /For You/.test(entry) && /Wrap/i.test(entry) && /January/i.test(entry) && /background/i.test(entry));
+  ok('...naming the mix, its hours, the listening stats it sits under and the tap that opens it',
+    /For You/.test(entry) && /hours?/i.test(entry) && /listening stats/i.test(entry) && /[Tt]ap/.test(entry));
 
   const { execFileSync } = require('child_process');
   for (const dir of ['ota', 'ota-play']) {

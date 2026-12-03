@@ -304,12 +304,14 @@ console.log('\n6. The release itself');
   }
   ok('every inline script parses (' + scripts + ' scripts)', bad === 0, bad + ' failures');
 
-  // 90.0.2 repinned the two version facts below to the number now shipped. Nothing else in
-  // this harness was touched: the letters, the matcher and the wiring it drives are the
-  // 90.0.1 contract and are still the shipped ones. (The notes assertions still name 90.0.1
-  // on purpose - that entry is still in the list, and it is what this harness shipped.)
+  // 90.0.2 repinned the two version facts below to the number now shipped, and 90.0.3 moved
+  // them again (the card, the mix length and the Home placement are that release's work; this
+  // harness is 90.0.1's letters and matcher and keeps driving exactly what it always did).
+  // Nothing else in this harness was touched: the letters, the matcher and the wiring it
+  // drives are the 90.0.1 contract and are still the shipped ones. (The notes assertions still
+  // name 90.0.1 on purpose - that entry is still in the list, and it is what this shipped.)
   const vPage = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-  ok('the page carries this release (90.0.2)', vPage === '90.0.2', vPage);
+  ok('the page carries this release (90.0.3)', vPage === '90.0.3', vPage);
   const parts = String(vPage || '').split('.');
   ok('...three parts with the third a single digit',
     parts.length === 3 && parts[2].length === 1, vPage);
@@ -326,7 +328,7 @@ console.log('\n6. The release itself');
 
   for (const ch of ['ota', 'ota-play']) {
     const man = JSON.parse(fs.readFileSync(path.join(ROOT, ch, 'updates.json'), 'utf8'));
-    ok(ch + '/updates.json carries this release (90.0.2)', String(man.version) === '90.0.2', man.version);
+    ok(ch + '/updates.json carries this release (90.0.3)', String(man.version) === '90.0.3', man.version);
   }
 }
 

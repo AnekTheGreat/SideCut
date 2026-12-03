@@ -18,6 +18,76 @@ shipped release's number would make two builds claim one version `--` but everyt
 follows the rule above, and any unpublished work is rolled into the next legal number instead of
 getting a made-up label.
 
+## 90.0.3 (December 3, 2026): the mix moves under your listening stats, opens on a tap, and runs for hours
+
+**The owner's instruction**: "clean up that UI move that below the listening stats and make it
+openable, it should be one playlist btw not 20 inside of for you and make this nice and actual
+1-4 hour playlists".
+
+**THE CARD IS IN THE WALL NOW, UNDER THE LISTENING STATS.** 90.0.2 put `#homeHero` between the
+greeting and `#homeBubbles`, above everything. It is no longer page markup at all: `renderHome()`
+builds it into the wall's own HTML (`heroCardHtml`), splicing it in at `homeOrderNow.indexOf('stats') + 1`
+- the row straight under the Listening stats bubble - and at the top of the wall when that bubble
+is hidden (a filtered order has no `stats` in it). It is deliberately **not** a `.home-bubble`: the
+drag, the `hb-size-*` classes, the resize chip and `homeGridIsWhole()` all walk `.home-bubble`,
+and a card the owner can drag into the playlist strip's row is not what was asked for. `#homeBubbles > #homeHero`
+spans `grid-column:1 / -1`, and the fill happens after the grid is built (`renderHomeHero` is called
+both on the early-return path and right after `bubbles.innerHTML = gridHtml`, so a card created by
+a rebuild is never left as an empty shell).
+
+**AND THE WHOLE CARD IS THE DOOR.** `renderHomeHero` wires the card itself: a tap anywhere that is
+not a `<button>` calls `scRecOpen()`, so the card opens For You instead of only looking like it
+could. The two buttons keep their own handlers and `closest('button')` stops a tap on Play from
+running twice. The listeners are hung per element (`_scHeroWired`) rather than on a flag on
+`renderHome`, because the wall throws the card away whenever its markup changes.
+
+**A MIX IS ONE PLAYLIST, AND A PLAYLIST HAS A LENGTH.** `SC_REC_SIZE = 20` is gone. `scRecFit(scored)`
+takes the best-scored songs until the list reaches `SC_REC_TARGET_SEC` (2h30m), which is what makes
+this "actual 1-4 hour playlists": the run never settles under `SC_REC_MIN_SEC` (an hour) on a library
+that can fill one, and never grows past `SC_REC_MAX_SEC` (four hours) however large the library is.
+A song longer than the whole ceiling is passed over when there is anything else to play, so a
+5-hour film file cannot swallow the mix; a library that only holds one long file still gets it.
+A song whose length has not been read yet counts as `SC_REC_GUESS_SEC` (3m30s) - an import is
+measured in the background, and a mix built before the measurement must still be a mix.
+`SC_REC_MAX_TRACKS` (200) is the guard for a library of very short clips. `scRecSpan(list)` is the
+same arithmetic as a pure function, so the card and the fit cannot disagree about the hours.
+
+**AND THE CARD SAYS HOW LONG IT IS.** The title is the genre (`For You` / `For You · Rock`), the
+sub reads `2h 41m · 54 songs, one playlist from this phone, in an order that carries.`, the first
+three names are prefixed `Starts with`, and a library that cannot fill an hour says so instead of
+pretending (`1h 12m` is never written when the ledger holds 40 minutes).
+
+### What was checked, and what was not
+
+Checked: `node dev/check-9002.cjs` passes **124 assertions, 0 failed**. **This gate was repinned
+to the release's contract, with a note at each place**: its `SC_REC_SIZE` constant became the five
+`SC_REC_*_SEC`/`_TRACKS` constants, its "a mix is capped at twenty songs" drive became "a library
+shorter than the aim gives every song it can play", a new section `1b` drives the length rule
+(sixty 4-minute songs reach the aim and stop inside four hours; a 400-song library of 3-minute
+songs stops inside four hours and past an hour; a five-song library gives all five; a song with no
+length counts as the guess; a 5-hour file is left out of a mixed library; a library of one long
+file still gets it), and section 8 now reads the card **where it is built** - inside
+`renderHome`'s wall markup, spliced after `stats` with the top of the wall as the fallback, filled
+after `innerHTML`, in the wall's CSS slot, not a `.home-bubble`, and with the whole card wired to
+`scRecOpen` behind a `closest('button')` guard. The release facts name 90.0.3. Nothing about the
+wrap, the lyrics pass, the stale-answer guard or the film was relaxed - those drives are the ones
+90.0.2 shipped. `dev/check-9001.cjs`'s two version facts were repinned to 90.0.3 the same way its
+90.0.1 contract was left alone. The related gates still pass unchanged: 9001 **75**, 8594 **113**,
+8595 **55**, 8592 **77**, 8593 **81**, 85314 **38**.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1393765 bytes**, `ota-play/update.zip` **1393781 bytes**. Page-only: no native change, so the
+APK is not rebuilt.
+
+Not checked, and this is the honest part: **no phone, and nothing was looked at.** The card's
+place in the wall is proven from the markup and the splice, not on a screen - in particular the
+cloud layout paints bubbles as circles, and this card is a full-width rectangle under them, which
+is intended but unseen. The mix's length is arithmetic over the lengths the app has stored: a
+library that has never been measured still gets a mix, and its reported hours are the guess until
+the measurement lands (the card is repainted when it does). And nobody listened to a two-and-a-half
+hour mix to say whether the walk holds up for that long - the ordering rule is the same one 90.0.2
+shipped, now applied to fifty songs instead of twenty.
+
 ## 90.0.2 (December 2, 2026): a mix of your own, a wrap that remembers the years, and words that keep coming
 
 **The owner's instruction**: "it should make a reccomened playlist with songs that you can't see
