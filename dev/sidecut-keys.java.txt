@@ -35,45 +35,83 @@ import android.webkit.WebView;
  * Nothing here plays audio and nothing here needs the plugin. If the plugin's
  * session is alive too, both carry the same actions and the press still lands
  * on the same page function.
+ *
+ * 90.1.6 - THE DOOR CANNOT GO BLIND, AND NO PRESS IS EVER DROPPED.
+ *
+ * The owner reported the bud button dead again after 90.1.5, and two holes in
+ * this file were the kind of thing that produces exactly that with nothing to
+ * read anywhere:
+ *
+ *   - `attach` bound the WebView ONCE (`if (page == null ...)`) and then kept it
+ *     for the life of the process. A configuration change, a route back from a
+ *     killed activity, anything that builds a new Bridge/WebView while the
+ *     process lives, left `page` pointing at a window that no longer exists -
+ *     the session kept receiving presses and every one of them was evaluated in
+ *     a dead WebView. attach() is idempotent now and rebinds whenever the
+ *     activity's WebView is not the one it holds; MainActivity calls it from
+ *     onResume as well as onCreate (dev/native-keys.py), so the door is checked
+ *     again on every return.
+ *   - `send()` returned early when there was no page, so a press that arrived in
+ *     the gap between the session being created and the WebView being bound
+ *     vanished. The one press that arrives is now remembered and delivered the
+ *     moment a WebView is bound - a press is never silently discarded.
  */
 public final class SideCutKeys {
     private static MediaSession session;
     private static WebView page;
+    /** A press that arrived before there was a WebView to hand it to. */
+    private static String pending;
 
     private SideCutKeys() { }
 
-    /** Called from MainActivity.onCreate, after the bridge exists. */
+    /** Called from MainActivity.onCreate and onResume, after the bridge exists. */
     public static void attach(MainActivity activity) {
         if (activity == null) return;
         // GhostPlayerActivity extends MainActivity; a hidden player must not
         // steal the keys from the window the owner is looking at.
         if (activity.getClass() != MainActivity.class) return;
         try {
-            if (page == null && activity.getBridge() != null) {
+            if (activity.getBridge() != null) {
                 WebView w = activity.getBridge().getWebView();
-                if (w != null) {
+                // 90.1.6 - REBIND, DO NOT CACHE. Only when it is a different WebView, so
+                // the common path (attach on every resume) costs one reference compare.
+                if (w != null && w != page) {
                     page = w;
-                    w.addJavascriptInterface(new FromPage(), "SideCutKeys");
+                    try { w.addJavascriptInterface(new FromPage(), "SideCutKeys"); } catch (Exception ignored) { }
+                    String held = pending;
+                    if (held != null) {
+                        pending = null;
+                        send(held);
+                    }
                 }
             }
         } catch (Exception ignored) { }
         try {
+            boolean fresh = false;
             if (session == null) {
                 MediaSession s = new MediaSession(activity.getApplicationContext(), "SideCut");
                 s.setCallback(new Keys());
                 s.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                         | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
                 session = s;
+                fresh = true;
             }
-            state("paused");
+            // 90.1.6 - only a session that has never been told anything is told "paused".
+            // Re-attaching on a resume must not overwrite the state the page reported.
+            if (fresh) state("paused");
+            else state(lastState);
         } catch (Exception ignored) { }
     }
+
+    /** The last thing the page said, so a re-attach can restore it. */
+    private static String lastState = "paused";
 
     /** What the page says it is doing. */
     public static void state(String what) {
         MediaSession s = session;
         if (s == null) return;
-        boolean playing = "playing".equals(what);
+        lastState = "playing".equals(what) ? "playing" : "paused";
+        boolean playing = "playing".equals(lastState);
         try {
             long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                     | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
@@ -90,7 +128,11 @@ public final class SideCutKeys {
 
     private static void send(final String cmd) {
         final WebView w = page;
-        if (w == null) return;
+        if (w == null) {
+            // 90.1.6 - held, not dropped: delivered by the next attach().
+            pending = cmd;
+            return;
+        }
         try {
             w.post(new Runnable() {
                 @Override public void run() {

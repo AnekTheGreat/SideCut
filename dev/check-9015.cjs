@@ -256,8 +256,12 @@ console.log('\n3. A streamed song answers the buds');
 // =============================================================================
 console.log('\n4. The page and the native half, read where they sit');
 // =============================================================================
+// 90.1.6 - REPINNED, one assertion only. The door now re-registers the phone's controls and
+// announces the press before it decides anything, so "asks the stream before the deck" is the same
+// fact a little further down its body: the window grew from 400 to 1600 characters. Nothing about
+// the order itself was relaxed - the stream is still asked first.
 ok('the key door asks the stream before the deck',
-  /__scNativeKey = function\(cmd\)\{[\s\S]{0,400}?scNativeKeyStream\(what\)\) return true;/.test(page));
+  /__scNativeKey = function\(cmd\)\{[\s\S]{0,1600}?scNativeKeyStream\(what\)\) return true;/.test(page));
 ok('the state pushed is read from the sound, not forwarded from the caller',
   /window\.SideCutKeys\.state\(scKeySoundPlaying\(\) \? 'playing' : 'paused'\)/.test(grab('scTransportKeyState')));
 ok('the play press asks the film before it decides anything',

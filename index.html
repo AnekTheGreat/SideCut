@@ -26781,7 +26781,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.1.5';
+  const APP_VERSION = '90.1.6';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27522,6 +27522,14 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // one row across the wall again, directly under Listening stats: the icon, the name and
   // the hours on the left, the bookmark and the play/pause on the right, and the whole bar
   // still opening For You on a tap. Nothing about the mix itself changed.
+  // 90.1.6 - THE PRESS REACHES A PLAYER THAT IS STILL LISTENING. The owner, buds in, after
+  // 90.1.5: "doesn't work". 90.1.5 fixed what the app SAYS and what a press DOES; this one is
+  // about the session the press has to land on at all. The heartbeat that exists to restore a
+  // session the phone rebuilt in the background only re-armed when `mediaHandlersDirty` was
+  // set - and nothing sets it during a listen, so a rebuilt session kept no play/pause/next
+  // callbacks and every bud press that landed on it died without a trace. The beat re-arms now,
+  // a press re-arms before it is obeyed, a press says on screen that it arrived, and an app
+  // build with no key door of its own says so once instead of looking like a dead button.
   // 90.1.5 - THE HEADPHONE BUTTON DOES WHAT IT SAYS. The owner, buds in: the pause/unpause
   // button on the headphones "not working". The app's own session was told what the last
   // caller MEANT - a press, the film's element, the twin element a crossfade preloads - so the
@@ -27529,6 +27537,13 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // wrong direction, and a press that names the state the deck is already in is a no-op. The
   // state is read from the sound now, a press that names the state already true is obeyed as
   // the other one, and a song from the source answers the buds instead of the deck.
+    { version: '90.1.6', date: 'December 3, 2026', title: 'The headphones reach a player that is still listening', items: [
+      'The app now keeps the phone\u2019s play/pause/next/previous alive while a song is playing: they are re-registered about once a minute, so a press from the headphones no longer lands on a player the phone rebuilt in the background without them.',
+      'A press that arrives re-registers those controls before it is obeyed, so the press after it cannot be dead either.',
+      'Every press from outside the app now says so on screen while the app is open - a short "a press arrived (pause)" line - so you can tell a press that never arrived from a player that refused it.',
+      'If an installed app build has no headphone door at all, SideCut says so once and tells you a newer APK is needed, instead of the button simply doing nothing.',
+      'Nothing about playback changed: the in-app controls, the lock screen, the widget, For You and the notes are the same.'
+    ] },
     { version: '90.1.5', date: 'December 3, 2026', title: 'The button on your headphones does what it says', items: [
       'A press on the headphones that names the state the player is already in is obeyed as the other one: play on a song that is playing pauses it, and pause on a silent player starts it, instead of the button doing nothing.',
       'The app tells the phone what is really sounding - the music video, a streamed song or a song from your library - instead of what the last press meant to do, so the buds send play when you are paused and pause when you are playing.',
@@ -46409,6 +46424,18 @@ function _fallbackCopy(text){
   }
   window.__scNativeKey = function(cmd){
     const what = String(cmd || 'toggle');
+    // 90.1.6 - A PRESS THAT ARRIVES SAYS SO, AND PUTS THE BUTTONS BACK FIRST.
+    //
+    // Two things a press from outside could not do from here. (1) It could not be SEEN: a
+    // dead bud button and an obeyed one looked identical, because everything this door
+    // wrote went to the transport log behind five taps on the version label. It now says
+    // one short line on screen while the app is open, so "the press never arrived" and
+    // "the press arrived and the player ignored it" are different things at a glance.
+    // (2) It could not repair the session it arrived on. The door obeyed the press and
+    // left the phone's transport exactly as broken as it found it, so the NEXT press was
+    // as dead as this one. The controls are re-registered before the press is obeyed.
+    try{ mediaHandlersNeedArm(); refreshMediaControls(); }catch(_eKeyArm){}
+    try{ scTransportSay('a press arrived (' + what + ')'); }catch(_eKeyArrive){}
     try{
       // 90.1.5 - the stream, before the deck: a press while a song from the source is playing
       // belongs to that song.
@@ -46527,6 +46554,27 @@ function _fallbackCopy(text){
       }
     }catch(_eKeyState){}
   }
+  // 90.1.6 - A PHONE THAT CANNOT HEAR THE BUTTON IS TOLD SO, ONCE.
+  //
+  // The door above only exists in an APK built since 83.4.0 (dev/sidecut-keys.java.txt, the
+  // session MainActivity owns). A page that ships over the air can answer presses; it cannot
+  // put a session on a build that has none. When the installed app has no door at all, no
+  // press can reach this page and the button looks broken for a reason no release note can
+  // fix - so say it in plain words, once per install, instead of leaving the owner pressing
+  // a button that is shouting into an empty room.
+  try{
+    if(__SC_NATIVE_EARLY && !(window.SideCutKeys && typeof window.SideCutKeys.state === 'function')){
+      var _scKeyDoorSaid = '';
+      try{ _scKeyDoorSaid = localStorage.getItem('sidecut_keydoor_said') || ''; }catch(_eKD1){}
+      if(!_scKeyDoorSaid){
+        try{ localStorage.setItem('sidecut_keydoor_said', '1'); }catch(_eKD2){}
+        setTimeout(function(){
+          try{ toast('Headphones: this app build cannot hear the button - install a newer APK', 7000); }catch(_eKD3){}
+          try{ recordPlaybackStop('the app build has no key door (SideCutKeys missing)'); }catch(_eKD4){}
+        }, 6500);
+      }
+    }
+  }catch(_eKD){}
   // And keep it honest without asking every caller to remember: every element that can make
   // sound reports its own play and pause - the deck's two, the stream's, and the film's picture
   // (a video element's events do not bubble, which is why this listens in the capture phase).
@@ -48404,7 +48452,18 @@ function _fallbackCopy(text){
       // 72.5.1 - while a song plays this heartbeat is the one thing still
       // running, so it is what puts the controls back if the session was
       // rebuilt with none while the app was away.
-      if(mediaHandlersDirty){ try{ refreshMediaControls(); }catch(e){} }
+      // 90.1.6 - AND IT ACTUALLY DOES IT NOW. That promise was kept one `if` short of the
+      // truth: this line only re-armed the transport when `mediaHandlersDirty` was set,
+      // and while a song plays with the page hidden NOTHING sets it - the dirty mark is
+      // raised on the way out of the app, on the way back in, after a park and after a
+      // press, none of which happen during a listen. The phone tears the notification
+      // session down and rebuilds it in the background (that is the whole reason this
+      // beat exists), the rebuilt session has no callbacks for play, pause, next or
+      // previous, and the bud's press landed on it and died - the button in the owner's
+      // report. refreshMediaControls() re-registers at most once a minute on its own
+      // (mediaHandlersArmedAt), which is the cadence the file already calls cheap, so
+      // calling it on every beat gives the session its buttons back inside a minute.
+      try{ refreshMediaControls(); }catch(e){}
       if(!capMediaSession && !('mediaSession' in navigator)) return;
       const t = allTracks.find(tr => tr.id === queue[queueIndex]);
       if(t) updateMediaSession(t);
