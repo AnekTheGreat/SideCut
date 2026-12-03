@@ -44,7 +44,11 @@ const grab = (n) => sliceFn('function ' + n + '(');
 const WRAP_FNS = [
   'scWrapYear', 'scWrapIsDecember', 'scWrapSeenYear', 'scWrapShouldBoot', 'scWrapMarkSeen',
   'scWrapWhen', 'scWrapNum', 'scWrapMonthYear', 'scWrapData', 'scWrapSlides',
-  'scWrapPaint', 'scWrapOpen', 'scWrapClose', 'scWrapStep'
+  'scWrapPaint', 'scWrapOpen', 'scWrapClose', 'scWrapStep',
+  // 90.0.2 - the year ledger the wrap now reads and writes, and the December-only tab
+  // helper, are part of the shipped feature this harness drives.
+  'scYearLedgerRead', 'scYearLedgerSave', 'scYearRec', 'scYearEnsure', 'scYearAddPlay',
+  'scYearAddSeconds', 'scYearTop', 'scWrapPrevYear', 'scWrapTabVisible', 'scWrapTabSync'
 ];
 
 // A page of its own for the sheet: the same nine elements the markup ships, each one a
@@ -98,7 +102,13 @@ function makeWorld(opts) {
   vm.createContext(ctx);
   const seenKey = (page.match(/var SC_WRAP_SEEN_KEY = ('[^']*');/) || [])[1];
   if (!seenKey) throw new Error('SC_WRAP_SEEN_KEY is missing');
+  const yearsKey = (page.match(/var SC_WRAP_YEARS_KEY = ('[^']*');/) || [])[1];
+  const keepYears = (page.match(/var SC_WRAP_KEEP_YEARS = (\d+);/) || [])[1];
+  if (!yearsKey || !keepYears) throw new Error('the year ledger constants are missing');
   const src = 'var SC_WRAP_SEEN_KEY = ' + seenKey + ';\n' +
+    'var SC_WRAP_YEARS_KEY = ' + yearsKey + ';\n' +
+    'var SC_WRAP_KEEP_YEARS = ' + keepYears + ';\n' +
+    'var scYearLive = null, scYearDirty = false, scYearSavedAt = 0;\n' +
     'var scWrapAt = 0, scWrapDeck = [], scWrapTries = 0;\n' +
     WRAP_FNS.map(function (n) { return grab(n); }).join('\n\n');
   vm.runInContext(src, ctx);

@@ -58,10 +58,23 @@ function exec(src, sandbox, expose, filename) {
   return sandbox.__unit;
 }
 
+// 90.0.1 - THE MATCHER GREW UP, SO THE SLICE FOLLOWS IT. `scVideoWordsName` ("a contiguous
+// run of the song's words with no number after it") was replaced by the segment matcher of
+// this release, which is the same contract asked more strictly: the title's own segment has
+// to BE the song, not merely open with its first word. Every assertion below is unchanged
+// except the two marked "90.0.1", where the old behaviour was the thing being fixed.
+function declBlock(name) {
+  const m = page.match(new RegExp('var ' + name + ' = \\{[\\s\\S]*?\\};'));
+  if (!m) throw new Error('missing constant ' + name);
+  return m[0];
+}
 const rankSrc = [
   constLine('SC_VQ_FULL_SHARE'),
+  declBlock('SC_VIDEO_CREDIT_WORDS'), declBlock('SC_VIDEO_CREDIT_MARKERS'),
   grab('scVideoTitleWords'), grab('scVideoAllWords'), grab('scVideoHasWords'),
-  grab('scVideoWordsName'), grab('scVideoTitleNames'), grab('scVideoRank')
+  grab('scVideoSegments'), grab('scVideoRunAt'), grab('scVideoExtraOk'),
+  grab('scVideoSegmentScore'), grab('scVideoNameReadings'), grab('scVideoRawKey'),
+  grab('scVideoTitleMatch'), grab('scVideoTitleNames'), grab('scVideoRank')
 ].join('\n');
 
 // The shipped rank, the shipped title matcher, a song length and nothing else.
@@ -114,8 +127,12 @@ console.log('\n1. A different song by the same artist is never the film');
 {
   ok('Song 2 is not Song', rank([{ videoId: 's2', title: 'Artist - Song 2', owner: 'Artist', duration: 210 }], song, 210).length === 0);
   ok('Song is not Song 2', rank([{ videoId: 's', title: 'Artist - Song', owner: 'Artist', duration: 100 }], { title: 'Song 2', artist: 'Artist' }, 100).length === 0);
-  ok('a title with no song to check against is not filtered',
-    rank([{ videoId: 'a', title: 'Whatever - Thing', owner: '', duration: 100 }], { title: '', artist: 'Artist' }, 100).length === 1);
+  // 90.0.1 - SUPERSEDED, WITH A NOTE. 85.3.14 let a song with no title through - "nothing
+  // to check the title against, so the ask stands" - and that is how a file with no title
+  // tag on it played someone else's film: the search was by artist alone. A song with no
+  // name now offers no film at all, and the cover is what is left.
+  ok('a song with no name offers no film at all',
+    rank([{ videoId: 'a', title: 'Whatever - Thing', owner: '', duration: 100 }], { title: '', artist: 'Artist' }, 100).length === 0);
   ok('the matcher reads words, not letters: a title of nothing but tags does not match',
     rank.U.scVideoTitleNames('(Official Video)', 'Song') === false, 'matched');
 }
@@ -163,7 +180,9 @@ console.log('\n4. A film that is not this song is not offered');
   ok('a wrong title is filtered out of the list', /return !r\.wrong/.test(src));
   ok('a teaser is filtered out of the list', /return !r\.clip/.test(src) && !/if\(fullRows\.length\) namedRows = fullRows;/.test(src));
   ok('a different recording is still dropped', /return !r\.far/.test(src));
-  ok('the title is read before the row is scored', src.indexOf('scVideoTitleNames(') < src.indexOf('otherTake.test('));
+  // 90.0.1 - the rank asks HOW WELL the title names the song now (scVideoTitleMatch),
+  // not just whether it names it; the order still matters exactly as it did.
+  ok('the title is read before the row is scored', src.indexOf('scVideoTitleMatch(') < src.indexOf('otherTake.test('));
 }
 
 // =============================================================================

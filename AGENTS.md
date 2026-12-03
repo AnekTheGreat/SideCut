@@ -18,6 +18,215 @@ shipped release's number would make two builds claim one version `--` but everyt
 follows the rule above, and any unpublished work is rolled into the next legal number instead of
 getting a made-up label.
 
+## 90.0.2 (December 2, 2026): a mix of your own, a wrap that remembers the years, and words that keep coming
+
+**The owner's instruction**: "it should make a reccomened playlist with songs that you can't see
+but are from your library and flow nicely and you can pick the GENERE that you want it to be this
+should be a reccomened section in playlists it should be a playlist itself, IT SHOULD BE THE
+CORRECT FUCKING MUSIC VIDEO AND CORRECT LYRICS FOR THAT SONG, in January the wrap should
+dissapear from settings, next year it should compare to previous years if any make it like
+Spotify lyrics refetch should run in the background for songs that don't have lyrics make then
+with ai and fix all issues with the app make the home screen nicer".
+
+**FOR YOU IS A PLAYLIST, NOT A CARD.** `SC_REC_VIEW` (`'__rec__'`) is a virtual view beside
+`UNSORTED_VIEW`: a pinned tab in the playlist strip, right after Unsorted, that opens like any
+other playlist and whose membership is rebuilt from the library on every paint - there is no
+stored id list to drift, no way to point at a deleted song, and nothing to clean up. A genre
+rail sits above the songs (`scRecMountBar`): All genres plus the genres the library actually
+holds (best first, capped at 14), a chip writes `sidecut_recGenre` and repaints, and a New mix
+chip bumps `scRecNonce` so the same genre can be re-rolled. The header reads "For You - <genre>",
+reorder mode is refused (the order IS the flow), shuffle and per-playlist sort are bypassed, and
+an empty result says which genre had nothing rather than showing a blank list.
+
+**WHICH SONGS, AND WHY THEY FLOW.** `scRecPick` scores every song this phone can actually play
+(a `file` or a `url`): plays raise it (log, capped), never-played songs get a discovery bonus,
+favourites get more, a song heard in the last day or two steps back, and a seeded shake keeps two
+days from producing one list. It takes twenty, then `scRecFlow` orders them: it starts near the
+pool's middle tempo and always takes the song closest to the one before it - same genre free, a
+tempo within a few dozen BPM cheap, the same artist twice in a row expensive, an album together
+slightly discounted. The seed is the day (plus the New mix counter), so the list is stable while
+the screen is painted and different tomorrow. `scRecPlay` hands that exact order to
+`playFromList`; nothing is fetched and no service is asked.
+
+**HOME OPENS WITH IT.** `#homeHero` sits between the greeting and the bubbles: the genre, the
+song count, the first three names, a Play button (`scRecPlay`) and an Open button (`scRecOpen`).
+It reads the same `scRecPick`, so the card and the playlist can never disagree. An empty library
+gets an invitation and a disabled button, never a broken mix.
+
+**THE WRAP KEEPS A LEDGER PER YEAR.** 85.9.4 was honest that plays and play time were all-time
+totals wearing a year's name, and that there was nothing to compare a year against. `sidecut_wrapYears`
+now holds six years of `{plays, seconds, days, artists, genres, songs}`; `scYearAddPlay` writes a
+play with `commitPlay`, `scYearAddSeconds` banks the listening clock, and the maps are trimmed to
+the tops on every save so the JSON stays small. The year the feature first runs is seeded once
+from what the phone already knew (`seeded: true`, the cards keep the "since <Month Year>" line);
+a later year starts at zero on January 1. That is what makes "Compared with 2025" - minutes,
+plays, top artist, top genre - a real comparison and not an all-time total against a year.
+
+**AND IT IS A DECEMBER DOOR.** "In January the wrap should disappear from settings":
+`scWrapTabVisible` is December only, `scWrapTabSync` hides `#settingsTabWrap` out of season (and
+`showSettingsTab('wrap')` falls back to Theme), and the pane copy says it comes back with
+December. Boot still opens it once per December and Settings still replays it all month.
+
+**LYRICS KEEP COMING WHILE THE APP IS OPEN.** 85.9.5 ran the database re-check and then the
+recording pass once per launch. `scLyricsBackgroundPass` runs the same two passes, still chained,
+on a half-hourly cadence started by boot after the first pass - skipped while offline, never
+re-entered while one is running, and silent about failures. And an answer that arrives after the
+sheet moved no longer paints over another song: `fetchLyrics` drops a lookup whose track is no
+longer `lyricsCurrentTrack` (it still keeps the words on its own song). The film side needed no
+new work - 90.0.1's player-title gate, in-song guard and cover fallback are untouched.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-9002.cjs` passes **109 assertions, 0 failed**. The shipped `scRec*`
+functions are cut out of `index.html` and run in a vm against a 24-song library: no pick for a
+song with no file, a mix capped at twenty with no id twice and every id in the library, the same
+day reproducing the same list and New mix producing a different one, a genre narrowing the pool
+to exactly that genre with case and punctuation folded, plays and favourites raising a score
+while a song just heard steps back, the walk gentler than the order it was handed and never two
+songs by one artist together when they can be spread. The page is read where it sits: the tab
+pinned after Unsorted and not draggable, the list built from `scRecPick` with sort and shuffle
+bypassed, the genre rail with All genres / library genres / New mix, Play handing the exact
+order to `playFromList`, and an empty genre answered with a sentence. The wrap ledger is driven
+through a fake store: the first year seeded once and marked, plays and seconds added to the
+right year, days counted for this year only, the ledger surviving a restart, a later year
+starting at zero, the six-year cap, the previous year being the last one that counted, a
+comparison card that appears only when there is a year behind it and whose minutes difference is
+the ledger's own (not all-time), and the December-only tab. The lyrics pass is driven for order
+(database re-check before the model), the offline refusal and the no-re-entry latch, and boot is
+read to start it only after the first pass. `fetchLyrics` is read to drop an answer for a song
+the sheet has left. Home is read and driven: the card sits before the bubbles, fills from
+`scRecPick`, escapes names, disables Play on an empty library and wires both buttons. Release
+facts: 10 inline scripts parse, the page and the shell cache are 90.0.2, one 90.0.2 entry sits
+above 90.0.1 with no word the Play channel filters, the version is three parts with a
+single-digit third, and both OTA channels and the root manifest carry it (including the page
+inside each zip). **Two gates were repinned to this release's contract, each with a note in the
+file**: 9001's two version facts now name 90.0.2 (its letters, matcher and wiring drives are
+unchanged), and 8594's vm now also carries the ledger functions the wrap calls (nothing else in
+it was touched). **The whole `dev/check-*.cjs` battery was run on this tree and on unmodified
+`git archive HEAD`: the failing set is identical (64 files), every one of them a historical gate
+pinning its own old version.** Both OTA channels rebuilt to a fixed point and verify with
+`--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1391845 bytes**, `ota-play/update.zip` **1391861 bytes**. Page-only: no native change, so the
+APK is not rebuilt.
+
+Not checked, and this is the honest part: **no phone, no song and no Gemini call was made from
+this sandbox.** The mix is proven to be built from the library, ordered by the rule, and
+steerable by genre - not that the owner's library has genre tags worth steering by (a library
+with none still gets All genres), nor that the tempo walk feels right to a listener. The
+half-hourly lyrics cadence is proven to be installed and chained, not that a phone left open
+keeps its timers alive in the background - the WebView may throttle them, in which case the
+launch pass still runs. The ledger's first year is a reconstruction (all-time totals and the
+library's own play counts, labelled as such); only from the next January are both sides of a
+comparison exact. And nobody looked at the new Home card or the genre rail on a screen.
+
+## 90.0.1 (December 2, 2026): letter by letter is the only lyrics highlight, and the film is the song that is playing
+
+**The owner's report**: "LYRICS LETTER BY LETTER ISNT ACCUATE MAKE THAT THE ONLY OPTIOK AND FIX
+MUSIC VIDEOS MAKE THAT WORK ACTAULLY WITH THE CORRECT FUCKIJG SONG NOT SOME RANDOM AHH SONG".
+Two asks, and both were real.
+
+**ONE HIGHLIGHT, AND IT IS LETTER BY LETTER.** `lyricsWordBtn` and `lyricsLetterBtn` were two
+chips over two saved settings (`lyricsWordByWord`, `lyricsLetterByLetter`) that could each be
+turned off. Both settings are now `true` and neither is read from the store any more, so an
+install that had letter mode off gets the letter sweep on its next sheet; the two chips, their
+painters and their click handlers are gone, and `__scLyricsHighlightChips` only sets the row
+classes (`ww-on`, `ll-on`) the pacer and the CSS read. The explanation under the sheet is one
+paragraph about one mode.
+
+**AND THE LETTER NOW ARRIVES WHEN THE VOICE DOES.** The sweep inside a word was a weighted share
+of the word's WINDOW by letter width, which is a guess at where the sound is: "strange" put the
+vowel four tenths of the way in when the singer says it after two hundredths, so the light ran
+ahead of the voice for the rest of the word. New `scLetterGroups` breaks a word into syllables
+(the vowel run and the consonants around it; a Han, kana, Hangul or Thai character is one sound
+of its own), and new pure `scLetterTimes` gives every character its own second: the syllable's
+vowel on the syllable's beat - read off the recording by `scWordStartsForWindow` when this song
+has an envelope - the onset consonants in the hundredths before it, and the consonant tail
+falling away inside the syllable. The pacer asks `scLetterTimes` for the lit word and lights a
+letter when its second arrives; a word with no vowel, an empty window, or a song with no measured
+envelope keeps the weighted share it had. The most of a syllable an onset cluster may take is
+`SC_LETTER_LEAD_MAX` (0.12 s), so a word's first vowel waits for its consonants instead of
+leaving them nowhere to go.
+
+**A TITLE THAT CONTAINS THE SONG'S NAME IS NOT THE SONG.** 85.3.14 asked whether a candidate's
+title NAMED the track, and the answer was a contiguous run of the song's words with no number
+after it - so a song called "Love" was named by "Love Story", "Love Me Like You Do" and every
+upload that merely opens with the same word, and the first of them played. That is the report.
+New `scVideoTitleMatch` returns 2 (this song), 1 (this song plus credits) or 0 (a different
+song): the title is split where a title is split - " - ", " | ", " : ", " / " - with bracketed
+tags removed first, and a segment either IS the song's name or is its name with credit and
+version words beside it (`SC_VIDEO_CREDIT_WORDS`, a marker like "ft." handing the rest of the
+segment over, a 19xx/20xx release year). A number is not decoration: "Song 2" is the sequel,
+not the song. A name the word reader cannot see (Devanagari, Arabic, Hangul) is compared as its
+own letters through `scVideoRawKey`. A library row titled "Artist - Song" also tries the title
+with the credited artist taken off (`scVideoNameReadings`), so a film titled just "Song" still
+matches. `scVideoRank` now gates every row on that score and gives the exact name +14, the
+credited one +4.
+
+**AND NOTHING IS GUESSED WHEN THERE IS NOTHING TO MATCH.** 85.3.14's "nothing to check the title
+against, so the ask stands" is how a file with no title tag played someone else's film: the
+search was by artist alone. `scVideoSearch` and `scVideoStart` now refuse a song with no title at
+all and show the cover with an honest line, and `scVideoRank` filters everything out when the song
+has no name.
+
+**THE PLAYER'S OWN TITLE IS THE LAST WORD.** `scVideoLoad` reads `r.title` from the answer that
+carries the streams - the title of the video that is really behind the id, not the copy the
+search showed - and when it is not this song the film is not played: the next result is tried
+(up to three, `scVideoState.wrongFilms`, reset per song), and when none of them is this song the
+cover and the song play on. A catalogue clip (`cand.own`) is the song's own id and is not judged
+by its title.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-9001.cjs` passes **75 assertions, 0 failed**. `scLetterGroups`,
+`scLetterTimes` and the video matcher/rank are the shipped ones, cut out of `index.html` and run
+in a vm. The words are driven: "strange" is two syllables with "str" leading the first and "ng"
+as its tail, "hello" two with "h" leading, a single vowel is one syllable with nothing around it,
+a vowel run is one sound, a word with no vowel has no syllable model, every Han character is its
+own sound. A letter's own second: in order, inside the word's window, onset consonants before the
+vowel they lead, the second syllable after the first syllable's tail; with an envelope that
+rises at 10.00 s and 10.30 s the two vowels land on those rises (not on a share of the word), a
+three-syllable word follows three rises, a Han word lands one character per rise. The page is read
+where it sits: the pacer asks `scLetterTimes` for the lit word, keeps the weighted share as its
+fallback, uses this song's envelope; both modes are constants, the meta keys are no longer read,
+neither chip exists, no toggle handler or chip painter is left, and a new sheet reveals nothing.
+The matcher is driven on the report and its neighbours: "Love Story", "Love Me Like You Do",
+"Stay With Me" and "Song 2" are not "Love"/"Stay"/"Song"; "Taylor Swift - Love Story" and
+"Song Title (Official Video)" are; a feature and a release year score 1; a piped title is split;
+an "Artist - Song" row matches a film titled "Song"; a nameless song matches nothing and offers
+no results; a Devanagari name matches itself and not another song. The rank chooses the film that
+IS the song over two that open with it, offers nothing when only wrong titles came back, prefers
+the exact name over the credited one. The wiring is read: the load compares `r.title`, steps to
+NEXT and gives up on the cover, skips the check for a catalogue clip; the search and the start
+refuse a nameless song; the rank gates every row and has no "nothing to match" bypass; a new song
+resets `wrongFilms`. Release facts: 10 inline scripts parse, the page and the shell cache are
+90.0.1, one `90.0.1` entry sits above 90.0 with no word the Play channel filters, the version is
+three parts with a single-digit third, and both OTA manifests carry it. **`dev/check-85314.cjs`
+was repinned to this release's contract, with a note at each place**: its vm slice now carries the
+segment matcher instead of `scVideoWordsName`, its "a title with no song to check against is not
+filtered" assertion became "a song with no name offers no film at all" (the old behaviour was the
+thing being fixed), and its rank-ordering assertion reads `scVideoTitleMatch`. Nothing else in it
+was touched - every drive of the report, the teaser, the album and the length is the one that was
+there before. **The whole `dev/check-*.cjs` battery was run on this tree and on unmodified
+`git archive HEAD`: the failing set is identical (64 files), every one of them a historical gate
+pinning its own old version.** Both OTA channels rebuilt to a fixed point
+(`1382252 -> 1382252`) and verify with `--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1382252 bytes**, `ota-play/update.zip` **1382268 bytes**. Page-only: no native change, so the
+APK is not rebuilt.
+
+Not checked, and this is the honest part: **no phone, no song and no catalogue were reached from
+this sandbox.** The fakes prove which titles count as this song and where a letter's second comes
+from - not that YouTube returns a good result for a particular song, nor that the singer's syllable
+lands where the envelope's strongest rise is. The letter model reads English orthography (a vowel
+run opens a syllable, the consonants in front of it lead it), which is approximate for languages
+whose spelling is not phonetic; those lines still advance in order and still end with the word's
+window. A film whose player title differs wildly from the search title (a re-upload with a
+completely different name) is now refused rather than played - that is the point, but it means a
+song whose only upload is titled differently will show its cover.
+
 ## 90.0 (December 2, 2026): December's recap and the words for the whole library ship together, as one number
 
 **The owner's instruction**: "push ... v90". Two pieces of work were sitting uncommitted and
