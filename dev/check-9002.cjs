@@ -20,7 +20,9 @@
 // friends) instead of twenty songs. The wrap, the lyrics pass and the rest of the drives are
 // exactly what they were.
 //
-// 90.0.4 repinned it again, to the bubble the owner asked for: "make the bubble smaller for the
+// 90.1 repinned the card again - the bar, one row under Listening stats, with the media
+// controls in that row (the daily mix and the save are unchanged). 90.0.4 repinned it to the
+// bubble the owner asked for: "make the bubble smaller for the
 // for you it should be how it was before this just with media controls". Section 8 now reads a
 // bubble-sized cell (the same 118px the other cards wear, no full-row span) with a play/pause
 // control and a save control on it, filled from the same pick. What 90.0.3 changed about the
@@ -565,12 +567,12 @@ console.log('\n8. The mix sits under the listening stats, and opens');
   ok('...the genre is written into the title', /genre \? \('For You/.test(fn));
   ok('...an empty library gets a disabled control, not a broken mix', /playBtn\.disabled = !pick\.length/.test(fn));
   ok('...and a mix already kept says so on the bookmark', /saveBtn\.classList\.toggle\('saved'/.test(fn));
-  // 90.0.4 repinned: the owner asked for the bubble smaller, so the full-row span is gone and
-  // the card wears the same 118px the bubbles around it do.
-  ok('the card is bubble-sized in the wall, with no full-row span',
-    /#homeHero\{\s*position:relative;[^}]*min-height:calc\(118px \* var\(--hb-s, 1\)\)/.test(page) &&
-    /#homeBubbles > #homeHero\{ cursor:pointer/.test(page) &&
-    !/#homeBubbles > #homeHero\{ grid-column:1 \/ -1/.test(page));
+  // 90.1 repinned: the owner asked for the bar type back under the listening stats, so the
+  // card spans the row again as one bar and its controls are items in that row.
+  ok('the card is one bar across the wall, with its controls in the row',
+    /#homeHero\{\s*position:relative;[^}]*grid-column:1 \/ -1[^}]*\}/.test(page) &&
+    /#homeHero \.hh-text\{[^}]*flex:1 1 auto/.test(page) &&
+    /#homeHero \.hh-play\{[^}]*position:static/.test(page));
   ok('...and the play and save controls have their own corner styles',
     /#homeHero \.hh-play\{/.test(page) && /#homeHero \.hh-save\{/.test(page));
   ok('the greeting still comes first on the page', page.indexOf('id="homeGreeting"') < page.indexOf('id="homeHero"'));
@@ -586,24 +588,28 @@ console.log('\n9. The release itself');
   }
   ok('every inline script parses (' + scripts + ' scripts)', bad === 0, bad + ' failures');
 
-  // 90.0.4 repinned the release facts to the number now shipped. The notes assertions that
-  // follow name 90.0.4 because that is this harness's own entry; everything they check about
-  // it (one entry, six lines, above 90.0.3, no filtered word) is unchanged.
+  // 90.1 repinned the release facts to the number now shipped. The notes assertions that
+  // follow name 90.1 because that is the entry this release wrote; everything they check
+  // about it (one entry, six lines, above the previous one, no filtered word) is unchanged.
   const vPage = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-  ok('the page is 90.0.4', vPage === '90.0.4', vPage);
-  ok('...three parts with the third a single digit', /^\d+\.\d+\.\d$/.test(String(vPage)), vPage);
+  ok('the page is 90.1', vPage === '90.1', vPage);
+  ok('...two parts, no third', /^\d+\.\d+$/.test(String(vPage)), vPage);
   ok('the shell cache carries the same version', sw.includes('sidecut-shell-v' + vPage), vPage);
-  ok('the notes carry this release', page.includes("version: '90.0.4'"));
-  ok('...above the 90.0.3 entry',
-    page.indexOf("version: '90.0.4'") < page.indexOf("version: '90.0.3'"));
-  const entry = page.slice(page.indexOf("version: '90.0.4'"), page.indexOf("version: '90.0.3'"));
+  ok('the notes carry this release', page.includes("version: '90.1'"));
+  ok('...above the 90.0.4 entry',
+    page.indexOf("version: '90.1'") < page.indexOf("version: '90.0.4'"));
+  const entry = page.slice(page.indexOf("version: '90.1'"), page.indexOf("version: '90.0.4'"));
   ok('...with no word the Play channel filters',
     !/(streaming|streams?\b|from the source|pinned artist)/i.test(entry),
     (entry.match(/(streaming|streams?\b|from the source|pinned artist)/i) || [])[0]);
   const items = entry.split('\n').filter(l => /^      '/.test(l)).length;
   ok('...and six lines saying what changed', items === 6, items);
-  ok('...naming the bubble, the controls on it, the daily mix and the save',
-    /For You/.test(entry) && /bubble/i.test(entry) && /play|pause/i.test(entry) && /every day/i.test(entry) && /save/i.test(entry));
+  // 90.1 repinned: this release's entry is the bar under Listening stats with its controls in
+  // the row, so the words it must carry are the bar, its place, the play control, the open
+  // and the save (the daily mix is 90.0.4's line and still sits under this entry).
+  ok('...naming the bar, where it sits, the play control, the open and the save',
+    /For You/.test(entry) && /bar/i.test(entry) && /Listening stats/i.test(entry) &&
+    /play|pause/i.test(entry) && /open/i.test(entry) && /save/i.test(entry));
 
   const { execFileSync } = require('child_process');
   for (const dir of ['ota', 'ota-play']) {

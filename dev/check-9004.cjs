@@ -1,5 +1,6 @@
-// 90.0.4 harness - a mix that changes every day, one you can save, and the For You bubble
-// back down to bubble size with media controls on it.
+// 90.0.4 harness - a mix that changes every day, one you can save, and the For You card
+// back down to bubble size with media controls on it. 90.1 repinned it: the card is the
+// bar again (one row under Listening stats) with the same controls in that row.
 //
 // The owner: "it should change every day the songs in for you and create new mixes but if
 // you rlly like one you can save it and make the bubble smaller for the for you it should be
@@ -318,7 +319,11 @@ console.log('\n3. The bubble\'s play button is a media control');
     !wEmpty.ctx._played && /Add some songs|No .* songs/i.test((wEmpty.ctx._toasts || []).join(' | ')));
 }
 
-console.log('\n4. The bubble is a bubble again, and it is wired');
+// 90.1 repinned the card assertions below: the owner asked for the bar type back, under
+// the listening stats and playable, so the mix is one full-width row whose controls are
+// items in that row. Everything this section proved about the wiring (play, save, open,
+// a tap on a control not doubled) is unchanged.
+console.log('\n4. The bar spans the wall under Listening stats, and it is wired');
 {
   const home = grab('renderHome');
   const hero = grab('renderHomeHero');
@@ -345,12 +350,15 @@ console.log('\n4. The bubble is a bubble again, and it is wired');
   ok('...the bookmark shows a mix already kept', /scRecSavedName\(pick\)/.test(hero));
   ok('...and the hours are still on the card', /fmtHomeDuration\(scRecSpan\(looked\)\)/.test(hero));
 
-  ok('the card wears the bubbles\' own height, not a full-row banner',
-    /#homeHero\{\s*position:relative;[^}]*min-height:calc\(118px \* var\(--hb-s, 1\)\)/.test(page) &&
-    !/#homeBubbles > #homeHero\{ grid-column:1 \/ -1/.test(page));
-  ok('...with the media controls in its corner',
-    /#homeHero \.hh-play\{/.test(page) && /#homeHero \.hh-play\.playing\{/.test(page) &&
-    /#homeHero \.hh-save\{/.test(page) && /#homeHero \.hh-save\.saved\{/.test(page));
+  ok('the mix is one bar across the wall, under Listening stats',
+    /#homeHero\{\s*position:relative;[^}]*grid-column:1 \/ -1[^}]*\}/.test(page) &&
+    /#homeHero\{\s*position:relative;[^}]*min-height:calc\(64px \* var\(--hb-s, 1\)\)/.test(page) &&
+    /#homeHero\{\s*position:relative;[^}]*flex-direction:row/.test(page));
+  ok('...with a flexible middle for the name and the hours',
+    /#homeHero \.hh-text\{[^}]*flex:1 1 auto/.test(page));
+  ok('...and the media controls in the row, not floating over it',
+    /#homeHero \.hh-play\{[^}]*position:static/.test(page) && /#homeHero \.hh-play\.playing\{/.test(page) &&
+    /#homeHero \.hh-save\{[^}]*position:static/.test(page) && /#homeHero \.hh-save\.saved\{/.test(page));
   ok('the genre rail offers the save too', /Save this mix/.test(grab('scRecMountBar')) &&
     /scRecSave\(\)/.test(grab('scRecMountBar')));
   ok('the note still promises a new mix each day', /new mix arrives each day/.test(grab('scRecMountBar')));
@@ -367,21 +375,21 @@ console.log('\n5. The release itself');
   ok('every inline script parses (' + scripts + ' scripts)', bad === 0, bad + ' failures');
 
   const vPage = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-  ok('the page is 90.0.4', vPage === '90.0.4', vPage);
-  ok('...three parts with the third a single digit', /^\d+\.\d+\.\d$/.test(String(vPage)), vPage);
+  ok('the page is 90.1', vPage === '90.1', vPage);
+  ok('...two parts, no third', /^\d+\.\d+$/.test(String(vPage)), vPage);
   ok('the shell cache carries the same version', sw.includes('sidecut-shell-v' + vPage), vPage);
-  ok('the notes carry this release', page.includes("version: '90.0.4'"));
-  ok('...above the 90.0.3 entry',
-    page.indexOf("version: '90.0.4'") < page.indexOf("version: '90.0.3'"));
-  const entry = page.slice(page.indexOf("version: '90.0.4'"), page.indexOf("version: '90.0.3'"));
+  ok('the notes carry this release', page.includes("version: '90.1'"));
+  ok('...above the 90.0.4 entry',
+    page.indexOf("version: '90.1'") < page.indexOf("version: '90.0.4'"));
+  const entry = page.slice(page.indexOf("version: '90.1'"), page.indexOf("version: '90.0.4'"));
   ok('...with no word the Play channel filters',
     !/(streaming|streams?\b|from the source|pinned artist)/i.test(entry),
     (entry.match(/(streaming|streams?\b|from the source|pinned artist)/i) || [])[0]);
   const items = entry.split('\n').filter(l => /^      '/.test(l)).length;
   ok('...and six lines saying what changed', items === 6, items);
-  ok('...naming the bubble, its controls, the daily mix and the save',
-    /For You/.test(entry) && /bubble/i.test(entry) && /play|pause/i.test(entry) &&
-    /every day/i.test(entry) && /save/i.test(entry));
+  ok('...naming the bar, where it sits, its controls, the open and the save',
+    /For You/.test(entry) && /bar/i.test(entry) && /Listening stats/i.test(entry) &&
+    /play|pause/i.test(entry) && /save/i.test(entry) && /open/i.test(entry));
 
   ok('the day and the history live under the app\'s own keys',
     /const SC_REC_HISTORY_KEY = 'sidecut_recHistory';/.test(page) &&
