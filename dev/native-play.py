@@ -177,15 +177,25 @@ def main():
         print('native-play: the session half was skipped (%s)' % _e)
 
     # 83.4.0 - the app's own media keys; see dev/native-keys.py.
+    # 90.1.7 - A KEY DOOR THAT COULD NOT BE WIRED IS A FAILED BUILD. This used to call
+    # main() and throw its return value away, so a MainActivity the wiring could not touch
+    # produced a green, signed APK whose SideCutKeys class nothing ever attached - the
+    # owner's dead pause/unpause on a build that was fully up to date. A failure here now
+    # stops the Android build instead of shipping a button that shouts into an empty room.
     try:
         import importlib.util as _iu2
         _s2 = _iu2.spec_from_file_location('sc_nk', os.path.join(HERE, 'native-keys.py'))
         _m2 = _iu2.module_from_spec(_s2)
         _s2.loader.exec_module(_m2)
-        _m2.main()
-        changed.append('the app answering its own media keys')
+        _keys_status = _m2.main()
     except Exception as _e2:
-        print('native-play: the keys half was skipped (%s)' % _e2)
+        print('native-play: the keys half failed to run (%s)' % _e2)
+        return 1
+    if _keys_status:
+        print('native-play: the keys half refused (%s) - this build would ship a door '
+              'nobody opens, so it is not built' % _keys_status)
+        return 1
+    changed.append('the app answering its own media keys')
 
     if changed:
         print('native-play: OK - ' + ', '.join(changed))

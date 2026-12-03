@@ -227,10 +227,18 @@ console.log('\n4. The native door cannot go blind, and drops no press');
   ok('and is delivered the moment a WebView is bound', /String held = pending;/.test(keysJava) && /send\(held\);/.test(keysJava));
   ok('a re-attach does not overwrite the state the page reported',
     /lastState/.test(keysJava) && /if \(fresh\) state\("paused"\);/.test(keysJava));
+  // REPINNED IN 90.1.7, with a note (the rule for an older gate): the fact is unchanged -
+  // MainActivity must end up carrying the attach twice, in onCreate and in onResume - but the
+  // way it gets there is not. 90.1.6 refused the whole job when the tree already declared
+  // either method, and dev/native-play.py always declares onResume first, so that refusal was
+  // the normal path and no build since ever wired the door. The assertions now read the wiring
+  // that replaced it: a missing method is appended, an existing one gets the call inserted.
   ok('MainActivity wires it in onResume as well as onCreate',
-    /ON_RESUME = \(/.test(nativeKeys) && /out\.count\('SideCutKeys\.attach\(this\)'\) != 2/.test(nativeKeys));
-  ok('and refuses to shadow a method the tree already declares',
-    /already declares onCreate\/onResume/.test(nativeKeys));
+    /ON_RESUME = \(/.test(nativeKeys) && /creates != 1 or resumes != 1/.test(nativeKeys)
+    && /ATTACH_LINE/.test(nativeKeys));
+  ok('and never shadows a method the tree already declares - it wires that method instead',
+    /super_call\.end\(\) if super_call else 1/.test(nativeKeys)
+    && !/already declares onCreate\/onResume/.test(nativeKeys));
   ok('the press names are still the ones the page answers',
     /case KeyEvent\.KEYCODE_MEDIA_PLAY_PAUSE:/.test(keysJava) &&
     /case KeyEvent\.KEYCODE_MEDIA_PLAY:/.test(keysJava) &&

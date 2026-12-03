@@ -10,13 +10,16 @@ a press that reaches nobody, on any headset, which is exactly what the owner
 reported while the in-app button kept working.
 
 This writes SideCutKeys.java (dev/sidecut-keys.java.txt) beside MainActivity and
-has MainActivity attach it in onCreate. A dev/ script, like native-play.py and
+wires SideCutKeys.attach(this) into MainActivity's onCreate AND onResume: whichever
+of the two the tree does not declare is added, and the call is inserted into the
+body of whichever it does. A dev/ script, like native-play.py and
 native-session.py, because a release can carry dev/ and cannot carry
 .github/workflows/. Run by dev/native-play.py. Idempotent.
 """
 
 import io
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,6 +58,30 @@ ON_RESUME = (
 )
 
 
+# 90.1.7 - THE CALL, NOT A WHOLE METHOD. A tree that already declares onCreate or
+# onResume gets the attach call inserted into that method's body (right after the super
+# call, which is where the bridge exists), so nothing is ever declared twice.
+ATTACH_LINE = '        try { SideCutKeys.attach(this); } catch (Exception ignored) { }\n'
+METHOD_ON_CREATE = re.compile(
+    r'^[ \t]*(?:public|protected|private)\s+void\s+onCreate\s*'
+    r'\(\s*(?:android\.os\.)?Bundle\s+\w+\s*\)\s*\{', re.M)
+METHOD_ON_RESUME = re.compile(
+    r'^[ \t]*(?:public|protected|private)\s+void\s+onResume\s*\(\s*\)\s*\{', re.M)
+
+
+def method_end(src, opening):
+    """The index of the brace that closes a method body, or -1."""
+    depth = 0
+    for i in range(opening, len(src)):
+        if src[i] == '{':
+            depth += 1
+        elif src[i] == '}':
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
 def find_main_activity():
     if not os.path.isdir(JAVA_ROOT):
         return None
@@ -90,26 +117,49 @@ def main():
         io.open(target, 'w', encoding='utf-8').write(wanted)
         changed.append('SideCutKeys.java')
 
-    if 'SideCutKeys.attach' not in src:
-        # 90.1.6 - TWO DOORS NOW, and neither may shadow a method that is already there:
-        # a second onCreate/onResume with the same signature is a compile error, and a red
-        # Android build ships no APK at all. The generated MainActivity has only a
-        # constructor (patch-widget.py writes it), which is why this branch is the normal
-        # one - but if the tree has drifted, say so instead of breaking the build.
-        if 'public void onCreate(' in src or 'public void onResume()' in src:
-            print('native-keys: MainActivity already declares onCreate/onResume - '
-                  'SideCutKeys.attach has to be wired by hand')
+    # 90.1.7 - WIRE THE METHODS THAT EXIST, ADD THE ONES THAT DO NOT. 90.1.6 refused to
+    # do anything at all when the tree already declared onCreate or onResume ("a duplicate
+    # method is a compile error"), and dev/native-play.py writes an onResume into this same
+    # class BEFORE this script runs - so that refusal was the normal path, not the rare one:
+    # SideCutKeys.java was written, MainActivity was left exactly as it was, no attach call
+    # existed anywhere, and dev/native-play.py threw the non-zero return away. Every APK
+    # built since carried a key door nobody ever opened, which is the owner's "the unpause
+    # still doesn't work" on a build that was up to date: the press had nowhere to land.
+    out = src
+    wired = []
+    for name, pattern, addition in (('onCreate', METHOD_ON_CREATE, ON_CREATE),
+                                    ('onResume', METHOD_ON_RESUME, ON_RESUME)):
+        match = pattern.search(out)
+        if not match:
+            cut = out.rindex('}')
+            out = out[:cut] + addition + out[cut:]
+            wired.append(name + ' added')
+            continue
+        opening = match.end() - 1
+        closing = method_end(out, opening)
+        if closing < 0:
+            print('native-keys: cannot find the end of MainActivity.' + name
+                  + ' - nothing written')
             return 1
-        cut = src.rindex('}')
-        out = src[:cut] + ON_CREATE + ON_RESUME + src[cut:]
-        if (out.count('SideCutKeys.attach(this)') != 2
-                or out.count('public void onCreate(') != 1
-                or out.count('public void onResume()') != 1
-                or out.count('class MainActivity') != 1):
-            print('native-keys: the result is not what was intended - nothing written')
-            return 1
+        body = out[opening:closing]
+        if 'SideCutKeys.attach(this)' in body:
+            continue
+        super_call = re.search(r'^[ \t]*super\.\w+\([^;]*\);[ \t]*\n', body, re.M)
+        at = opening + (super_call.end() if super_call else 1)
+        out = out[:at] + ATTACH_LINE + out[at:]
+        wired.append(name + ' wired')
+
+    attaches = out.count('SideCutKeys.attach(this)')
+    creates = len(METHOD_ON_CREATE.findall(out))
+    resumes = len(METHOD_ON_RESUME.findall(out))
+    if (attaches != 2 or creates != 1 or resumes != 1
+            or out.count('class MainActivity') != 1):
+        print('native-keys: the result is not what was intended (attach=%d onCreate=%d '
+              'onResume=%d) - nothing written' % (attaches, creates, resumes))
+        return 1
+    if out != src:
         io.open(main_java, 'w', encoding='utf-8').write(out)
-        changed.append('MainActivity attaching it (onCreate + onResume)')
+        changed.append('MainActivity attaching it (' + ', '.join(wired) + ')')
 
     if changed:
         print('native-keys: OK - ' + ', '.join(changed))
