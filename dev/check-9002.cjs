@@ -588,12 +588,14 @@ console.log('\n9. The release itself');
   }
   ok('every inline script parses (' + scripts + ' scripts)', bad === 0, bad + ' failures');
 
-  // 90.1 repinned the release facts to the number now shipped. The notes assertions that
-  // follow name 90.1 because that is the entry this release wrote; everything they check
-  // about it (one entry, six lines, above the previous one, no filtered word) is unchanged.
+  // 90.1 repinned the release facts to the number now shipped, and 90.1.5 repinned them again:
+  // "this release or newer" through dev/version.cjs, and a third part is legal as long as it is
+  // one digit (90.1 -> 90.1.1 ... 90.1.9 -> 90.2). The notes assertions that follow name 90.1
+  // because that is the entry this release wrote; everything they check about it (one entry,
+  // six lines, above the previous one, no filtered word) is unchanged.
   const vPage = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-  ok('the page is 90.1', vPage === '90.1', vPage);
-  ok('...two parts, no third', /^\d+\.\d+$/.test(String(vPage)), vPage);
+  ok('the page is 90.1 or newer', require('./version.cjs').atLeast(vPage, '90.1'), vPage);
+  ok('...two parts, or three with a single-digit third', /^\d+\.\d+(\.\d)?$/.test(String(vPage)), vPage);
   ok('the shell cache carries the same version', sw.includes('sidecut-shell-v' + vPage), vPage);
   ok('the notes carry this release', page.includes("version: '90.1'"));
   ok('...above the 90.0.4 entry',

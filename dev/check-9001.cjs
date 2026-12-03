@@ -304,17 +304,21 @@ console.log('\n6. The release itself');
   }
   ok('every inline script parses (' + scripts + ' scripts)', bad === 0, bad + ' failures');
 
-  // 90.0.2 repinned the two version facts below to the number now shipped, and 90.0.3, 90.0.4
-  // and 90.1 moved them again (the card, the mix length, the Home placement, the daily mix,
-  // the save and the bar are those releases' work; this harness is 90.0.1's letters and
-  // matcher and keeps driving exactly what it always did).
+  // 90.0.2 repinned the two version facts below to the number now shipped, and 90.0.3, 90.0.4,
+  // 90.1 and 90.1.5 moved them again (the card, the mix length, the Home placement, the daily
+  // mix, the save, the bar and the headphone key door are those releases' work; this harness is
+  // 90.0.1's letters and matcher and keeps driving exactly what it always did).
+  // 90.1.5 repinned them a step further: "this release or newer" through dev/version.cjs, and a
+  // third part is legal again because 85.3.9 -> 85.4 did not end the patch digit - it only has
+  // to stay 0-9.
   // Nothing else in this harness was touched: the letters, the matcher and the wiring it
   // drives are the 90.0.1 contract and are still the shipped ones. (The notes assertions still
   // name 90.0.1 on purpose - that entry is still in the list, and it is what this shipped.)
   const vPage = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-  ok('the page carries this release (90.1)', vPage === '90.1', vPage);
+  ok('the page carries this release (90.1 or newer)', require('./version.cjs').atLeast(vPage, '90.1'), vPage);
   const parts = String(vPage || '').split('.');
-  ok('...two parts, no third', parts.length === 2, vPage);
+  ok('...two parts, or three with a single-digit third',
+    parts.length === 2 || (parts.length === 3 && /^\d$/.test(String(parts[2]))), vPage);
   ok('the shell cache carries the same version', sw.includes('sidecut-shell-v' + vPage), vPage);
   ok('the notes carry the 90.0.1 entry', page.includes("version: '90.0.1'"));
   ok('the new entry is above 90.0',
@@ -328,7 +332,7 @@ console.log('\n6. The release itself');
 
   for (const ch of ['ota', 'ota-play']) {
     const man = JSON.parse(fs.readFileSync(path.join(ROOT, ch, 'updates.json'), 'utf8'));
-    ok(ch + '/updates.json carries this release (90.1)', String(man.version) === '90.1', man.version);
+    ok(ch + '/updates.json carries this release (90.1 or newer)', require('./version.cjs').atLeast(man.version, '90.1'), man.version);
   }
 }
 

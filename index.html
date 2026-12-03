@@ -26781,7 +26781,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.1';
+  const APP_VERSION = '90.1.5';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27522,6 +27522,20 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // one row across the wall again, directly under Listening stats: the icon, the name and
   // the hours on the left, the bookmark and the play/pause on the right, and the whole bar
   // still opening For You on a tap. Nothing about the mix itself changed.
+  // 90.1.5 - THE HEADPHONE BUTTON DOES WHAT IT SAYS. The owner, buds in: the pause/unpause
+  // button on the headphones "not working". The app's own session was told what the last
+  // caller MEANT - a press, the film's element, the twin element a crossfade preloads - so the
+  // phone could announce "playing" over a paused deck, the buds then send the key for the
+  // wrong direction, and a press that names the state the deck is already in is a no-op. The
+  // state is read from the sound now, a press that names the state already true is obeyed as
+  // the other one, and a song from the source answers the buds instead of the deck.
+    { version: '90.1.5', date: 'December 3, 2026', title: 'The button on your headphones does what it says', items: [
+      'A press on the headphones that names the state the player is already in is obeyed as the other one: play on a song that is playing pauses it, and pause on a silent player starts it, instead of the button doing nothing.',
+      'The app tells the phone what is really sounding - the music video, a streamed song or a song from your library - instead of what the last press meant to do, so the buds send play when you are paused and pause when you are playing.',
+      'Pause, resume, next and previous from the headphones now answer a streamed song too, instead of aiming at a library song that is not playing.',
+      'A stop press on a headset pauses and returns to the top of the song instead of being read as a second pause.',
+      'Nothing else about the player changed: the in-app controls, the lock screen, the widget and the For You bar are the same.'
+    ] },
     { version: '90.1', date: 'December 3, 2026', title: 'For You is one bar under your listening stats, and it plays from there', items: [
       'The For You mix on Home is a single bar across the wall again, sitting straight under Listening stats instead of taking a bubble-sized cell.',
       'It reads For You on the left with the hours and the song count under it, and carries its own two controls on the right.',
@@ -46293,10 +46307,128 @@ function _fallbackCopy(text){
   // MainActivity now owns a session of its own (dev/native-keys.py,
   // SideCutKeys.java) and hands each press here, whatever state the plugin is
   // in. This is the page's side of that door.
+  // 90.1.5 - THE PHONE IS TOLD WHAT IS SOUNDING, NOT WHAT WE MEANT.
+  //
+  // A Bluetooth headset does not decide by itself whether its one button means play or pause:
+  // Android derives the direction it sends from the PlaybackState this app's session publishes,
+  // so the buds send KEYCODE_MEDIA_PLAY while the phone says paused and KEYCODE_MEDIA_PAUSE
+  // while it says playing. That state used to be whatever the last caller INTENDED - a press, a
+  // play() that had not started yet, the film's own element, the idle twin element a crossfade
+  // preloads - so the phone could announce "playing" over a paused deck. Every press the buds
+  // then sent named the state the deck was already in, play() on a playing song is a no-op, and
+  // the button looked dead whichever way the owner meant it.
+  //
+  // So the answer is read from the sound itself, at the moment it is pushed: the film when it
+  // owns the sound, else the stream, else the deck. Never from the caller.
+  function scKeySoundPlaying(){
+    try{
+      if(window.__scVideoSoundOwn){
+        var v = document.getElementById('scVideoEl') || document.getElementById('scVideoAuxEl');
+        if(v) return !v.paused && !v.ended;
+      }
+      if(typeof scStreamPhoneOwns === 'function' && scStreamPhoneOwns()){
+        var s = (typeof scStreamState !== 'undefined') ? scStreamState.audio : null;
+        if(s) return !s.paused && !s.ended;
+        return false;
+      }
+      var a = (typeof activeAudio === 'function') ? activeAudio() : null;
+      return !!(a && !a.paused && !a.ended);
+    }catch(_eKeySound){ return false; }
+  }
+  // 90.1.5 - A SONG FROM THE SOURCE IS ANSWERED BY THE SOURCE.
+  //
+  // This door aimed at the deck, always. While a streamed song was playing the deck is
+  // deliberately silent, so every press that arrived here - pause, resume, next, previous -
+  // either did nothing or started a library song over the stream. The media-session handlers
+  // already hand the deck over to the stream (`scStreamPhoneArm`); the app's own session, the
+  // one a phone with the plugin unarmed routes to, now does the same. Returns false when the
+  // stream does not own the phone, so the deck answers exactly as before.
+  function scNativeKeyStream(what){
+    try{
+      if(typeof scStreamPhoneOwns !== 'function' || !scStreamPhoneOwns()) return false;
+      // The film owns the sound: every branch above answers it first.
+      if(window.__scVideoSoundOwn) return false;
+      var s = (typeof scStreamState !== 'undefined') ? scStreamState.audio : null;
+      var playing = !!(s && !s.paused && !s.ended);
+      var start = function(){
+        scStreamState.userPaused = false;
+        try{ scTransportPress(); }catch(_eKS1){}
+        if(!s || !s.src){ if(scStreamState.curId) scStreamPlay(scStreamState.curId); return; }
+        if(s.paused){ try{ Promise.resolve(s.play()).catch(function(){}); }catch(_eKS2){} }
+      };
+      if(what === 'play'){
+        scTransportNote('the headphones -> the stream playing');
+        start();
+        scTransportKeyState('playing');
+        return true;
+      }
+      if(what === 'pause'){
+        scStreamState.userPaused = true;
+        if(playing){ try{ s.pause(); }catch(_eKS3){} }
+        scTransportNote('the headphones -> the stream paused');
+        scTransportKeyState('paused');
+        return true;
+      }
+      if(what === 'next'){
+        scStreamState.userPaused = false;
+        scStreamNext(1);
+        scTransportNote('the headphones -> the next stream');
+        return true;
+      }
+      if(what === 'prev'){
+        scStreamState.userPaused = false;
+        if(s && (Number(s.currentTime) || 0) > 3){
+          try{ s.currentTime = 0; }catch(_eKS4){}
+          if(s.paused){ try{ Promise.resolve(s.play()).catch(function(){}); }catch(_eKS5){} }
+          scTransportNote('the headphones -> the top of the stream');
+          return true;
+        }
+        scStreamNext(-1);
+        scTransportNote('the headphones -> the previous stream');
+        return true;
+      }
+      if(what === 'stop'){
+        scStreamState.userPaused = true;
+        if(s){ try{ s.pause(); s.currentTime = 0; }catch(_eKS6){} }
+        scTransportNote('the headphones -> the stream stopped');
+        scTransportKeyState('paused');
+        return true;
+      }
+      // 'toggle' and anything else: the same single-button rule the deck uses.
+      if(playing){
+        scStreamState.userPaused = true;
+        try{ s.pause(); }catch(_eKS7){}
+        scTransportNote('the headphones -> the stream paused');
+        scTransportKeyState('paused');
+      } else {
+        scTransportNote('the headphones -> the stream asking for sound');
+        start();
+      }
+      return true;
+    }catch(_eKS){ return false; }
+  }
   window.__scNativeKey = function(cmd){
     const what = String(cmd || 'toggle');
     try{
+      // 90.1.5 - the stream, before the deck: a press while a song from the source is playing
+      // belongs to that song.
+      if(scNativeKeyStream(what)) return true;
       if(what === 'play'){
+        // 85.3.6 - the film, when its tab is open and it is the one sounding.
+        if(typeof window.__scVideoTransportPress === 'function' && window.__scVideoTransportPress('play')){
+          scTransportNote('the headphones -> the music video');
+          return true;
+        }
+        // 90.1.5 - A PRESS NAMES A STATE. WHEN THAT STATE IS ALREADY TRUE, IT MEANS THE OTHER.
+        // The buds only send a direction, and they get it from what the phone announced; when
+        // the two disagree, the press that arrives asks for what is already happening. Reading
+        // it as a toggle is what makes the button always do the one thing the owner can mean.
+        if(scKeySoundPlaying()){
+          scTransportNote('the headphones -> play on a song already playing, so it pauses');
+          scTransportPause('the headphones');
+          scTransportKeyState('paused');
+          return true;
+        }
         // 85.3.10 - SAID OUT LOUD, NOT A CATCH-ALL. A play press from the earbuds is the one
         // press that has to undo a pause they made, so it has a branch of its own: it drops
         // the transport-pause mark, cancels the clock that would park the session, re-arms
@@ -46310,6 +46442,15 @@ function _fallbackCopy(text){
         if(typeof window.__scVideoTransportPress === 'function' && window.__scVideoTransportPress('pause')){
           scTransportKeyState('paused');
           scTransportNote('the headphones -> the music video paused');
+          return true;
+        }
+        // 90.1.5 - AND A PAUSE PRESS ON A SILENT PLAYER IS THE ONE THAT STARTS IT. This is the
+        // mirror of the play press above, and the half the owner's report sits on: the buds send
+        // PAUSE because the phone told them "playing" while the deck sat paused, and obeying that
+        // literally paused a song that was already paused.
+        if(!scKeySoundPlaying()){
+          scTransportNote('the headphones -> pause on a silent player, so it starts');
+          scTransportPlay('the headphones');
           return true;
         }
         // 85.3.10 - the same pause the lock screen makes, so the next press from the buds
@@ -46333,6 +46474,17 @@ function _fallbackCopy(text){
         if(ap && ap.currentTime > 3){ try{ ap.currentTime = 0; }catch(_eKeyRewind){} }
         else { hardAdvance(-1, true); }
         scTransportNote('the headphones -> previous');
+        return true;
+      }
+      if(what === 'stop'){
+        // 90.1.5 - a stop press is a stop: silence the deck, return to the top of the song, and
+        // never read it as the pause that would resume something. (The app's own session sends
+        // this for KEYCODE_MEDIA_STOP; older builds sent "pause" there, which is handled above.)
+        scTransportPause('the headphones');
+        const as = activeAudio();
+        if(as){ try{ as.currentTime = 0; }catch(_eKeyStop){} }
+        scTransportKeyState('paused');
+        scTransportNote('the headphones -> stopped');
         return true;
       }
       if(what === 'toggle'){
@@ -46362,23 +46514,35 @@ function _fallbackCopy(text){
   };
   // What the app's session tells the phone it is doing. A session that is
   // playing is the one a press is routed to, so this is not cosmetic.
+  //
+  // 90.1.5 - THE ANSWER COMES FROM THE SOUND, NEVER FROM THE CALLER. `what` is what the caller
+  // meant; what reaches the phone is what the film, the stream or the deck is really doing, read
+  // in this moment (a pause is synchronous - `pause()` has already set `paused` by the time this
+  // runs - so the truth is available immediately). The argument is kept because every call site
+  // reads as an intention, and it is deliberately not used to decide.
   function scTransportKeyState(what){
     try{
       if(window.SideCutKeys && typeof window.SideCutKeys.state === 'function'){
-        window.SideCutKeys.state(String(what || 'paused'));
+        window.SideCutKeys.state(scKeySoundPlaying() ? 'playing' : 'paused');
       }
     }catch(_eKeyState){}
   }
-  // And keep it honest without asking every caller to remember: the deck's own
-  // elements report their own play and pause, streams included.
+  // And keep it honest without asking every caller to remember: every element that can make
+  // sound reports its own play and pause - the deck's two, the stream's, and the film's picture
+  // (a video element's events do not bubble, which is why this listens in the capture phase).
   try{
+    const scKeyTarget = function(args){
+      const t = args && args[0] && args[0].target;
+      return !!(t && (t.tagName === 'AUDIO' || t.tagName === 'VIDEO'));
+    };
     document.addEventListener('play', function(){
-      const t = arguments && arguments[0] && arguments[0].target;
-      if(t && t.tagName === 'AUDIO') scTransportKeyState('playing');
+      if(scKeyTarget(arguments)) scTransportKeyState('playing');
     }, true);
     document.addEventListener('pause', function(){
-      const t = arguments && arguments[0] && arguments[0].target;
-      if(t && t.tagName === 'AUDIO') scTransportKeyState('paused');
+      if(scKeyTarget(arguments)) scTransportKeyState('paused');
+    }, true);
+    document.addEventListener('ended', function(){
+      if(scKeyTarget(arguments)) scTransportKeyState('paused');
     }, true);
   }catch(_eKeyListen){}
   function registerMediaSessionHandlers(){

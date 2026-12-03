@@ -123,10 +123,23 @@ function keyRun(opts) {
     scTransportKeyState(s) { calls.key.push(String(s || '')); },
     scTransportPress() { calls.press++; },
     activeAudio() { return o.noEl ? null : el; },
-    hardAdvance(n) { calls.next += n; }
+    hardAdvance(n) { calls.next += n; },
+    // 90.1.5 repinned this harness: the key door now reads the sound before it decides
+    // (scKeySoundPlaying), hands a streamed song to scNativeKeyStream first, and says out loud
+    // when a press cannot be obeyed (scTransportSay). The 85.3.10 contract driven below - one
+    // pause door, a play press with its own branch, the film before the deck - is unchanged;
+    // what is added is the cast those three functions need to exist at all. No stream and no
+    // film sound own the deck here, so every drive below is the deck's, exactly as before.
+    document: { getElementById() { return null; } },
+    scStreamPhoneOwns() { return false; },
+    scStreamState: { audio: null, userPaused: false, curId: '' },
+    scStreamNext() {},
+    scStreamPlay() {},
+    scTransportSay() {}
   };
   sandbox.__scVideoTransportPress = function (act) { calls.film.push(String(act)); return !!o.film; };
-  const U = run(grabAssign('window.__scNativeKey = function(cmd)'), sandbox, ['__scNativeKey'], 'native-key.js');
+  const src = grab('scKeySoundPlaying') + '\n' + grab('scNativeKeyStream') + '\n' + grabAssign('window.__scNativeKey = function(cmd)');
+  const U = run(src, sandbox, ['__scNativeKey'], 'native-key.js');
   return { U, calls, sandbox };
 }
 {
@@ -159,13 +172,17 @@ function keyRun(opts) {
     JSON.stringify(r.calls.film) + ' ' + JSON.stringify(r.calls.pause));
 }
 {
-  // The film question is asked inside scTransportPlay, which is the one door every play
-  // press goes through - so the key branch delegates rather than asking twice.
+  // 90.1.5 repinned this drive, with this note: the film question used to be asked only inside
+  // scTransportPlay, so the key branch could delegate and ask it once. It is asked in the key
+  // door as well now, because a press that names the state already true is obeyed as the other
+  // one and that decision must never be taken for a film that is the sound. The film is still
+  // asked before the deck, and scTransportPlay still asks it first for every other caller.
   const r = keyRun({ paused: true, film: true });
   r.U.__scNativeKey('play');
-  ok('a play press delegates to the one door that asks the film first', r.calls.play.length === 1 && r.calls.film.length === 0,
+  ok('a play press with the film open is answered by the film', r.calls.film[0] === 'play' && r.calls.play.length === 0,
     JSON.stringify(r.calls));
-  ok('and that door does ask the film before the deck',
+  ok('and the deck is not started under it', r.calls.pause.length === 0, JSON.stringify(r.calls.pause));
+  ok('every other play door still asks the film before the deck',
     /__scVideoTransportPress\('play'\)[\s\S]{0,200}?const a = activeAudio\(\);/.test(grab('scTransportPlay')));
 }
 ok('the media-session pause is the same call, with its own flag',
@@ -173,7 +190,10 @@ ok('the media-session pause is the same call, with its own flag',
 ok('the mark the pause sets is the mark the pause event reads',
   /const _keepForPress = scTransportPaused && document\.hidden;/.test(grab('onPauseEvt')));
 ok('and a press that asks for sound clears it again', /scTransportPaused = false;/.test(grab('scTransportPress')));
-ok('the key door\'s pause is the shared pause', /if\(what === 'pause'\)\{[\s\S]{0,900}?scTransportPause\('the headphones'\);/.test(page));
+// 90.1.5 repinned the distance, not the contract: the pause branch now asks the film and then
+// asks whether the player is already silent (a pause press on a silent player is the one that
+// starts it), so the shared pause sits further down the same branch than 900 characters.
+ok('the key door\'s pause is the shared pause', /if\(what === 'pause'\)\{[\s\S]{0,2400}?scTransportPause\('the headphones'\);/.test(page));
 ok('and the key door\'s toggle-pause is too', /if\(a && !a\.paused\)\{\s*scTransportPause\('the headphones'\);/.test(page));
 ok('the shared pause is the only place the deck is silenced for a press',
   /function scTransportPause\(why, fromSession\)\{[\s\S]{0,600}?scPauseDeck\(\);/.test(page));
