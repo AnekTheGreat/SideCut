@@ -89,10 +89,11 @@ import android.content.Context;
  *
  * Every branch of a widget press writes one line here: the switch, which way the
  * trampoline went, the player booting, the page's own report, whether audio arrived,
- * whether it gave up. The trail is kept for Settings -> Widget, and the newest line
- * is also posted as a notification, so a press that does nothing can say so without
- * anyone opening the app to go looking for it. Both halves are best effort: a
- * breadcrumb must never be able to break the thing it is describing.
+ * whether it gave up. The trail is kept for Settings -> Widget. It used to be posted in
+ * the notification shade as well; 90.1.8 stopped that - the owner does not want a
+ * breadcrumb in the shade - and takes the old one away the next time anything in the
+ * widget chain runs. A breadcrumb must never be able to break the thing it describes,
+ * so all of it stays best effort.
  *
  * The line break is built from (char) 10 rather than an escape sequence, so this file
  * stays free of backslashes (see the module docstring).
@@ -124,31 +125,27 @@ public final class GhostDiag {
             sp.edit().putString("ghostDiag", sb.toString()).apply();
         } catch (Exception ignored) {
         }
-        post(ctx, what);
+        silence(ctx);
     }
 
-    /** The newest line, on the shade. No permission, no notification, no problem. */
-    private static void post(Context ctx, String what) {
+    /**
+     * 90.1.8 - THE SHADE IS NOT A LOG.
+     *
+     * Every breadcrumb used to be posted as a notification (channel "SideCut widget",
+     * the line as its text), so a diagnostic read like "page -> copy -> the copy is N of
+     * M bytes" sat in the owner's shade next to the song being played. That is gone.
+     * This method now takes that notification away and deletes the channel that carried
+     * it, so an install that already has one is cleaned the next time anything in the
+     * widget chain runs. The trail itself is unchanged and still lives in
+     * Settings -> Widget, where it is looked at on purpose.
+     */
+    private static void silence(Context ctx) {
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager)
                     ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
-            if (android.os.Build.VERSION.SDK_INT >= 26) {
-                android.app.NotificationChannel ch = new android.app.NotificationChannel(
-                        CHANNEL, "SideCut widget", android.app.NotificationManager.IMPORTANCE_LOW);
-                ch.setShowBadge(false);
-                nm.createNotificationChannel(ch);
-            }
-            android.app.Notification.Builder b = (android.os.Build.VERSION.SDK_INT >= 26)
-                    ? new android.app.Notification.Builder(ctx, CHANNEL)
-                    : new android.app.Notification.Builder(ctx);
-            b.setSmallIcon(android.R.drawable.ic_media_play)
-                    .setContentTitle("SideCut widget")
-                    .setContentText(what)
-                    .setStyle(new android.app.Notification.BigTextStyle().bigText(what))
-                    .setOnlyAlertOnce(true)
-                    .setAutoCancel(true);
-            nm.notify(NOTIF, b.build());
+            nm.cancel(NOTIF);
+            if (android.os.Build.VERSION.SDK_INT >= 26) nm.deleteNotificationChannel(CHANNEL);
         } catch (Exception ignored) {
         }
     }
