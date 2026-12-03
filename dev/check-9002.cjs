@@ -20,6 +20,13 @@
 // friends) instead of twenty songs. The wrap, the lyrics pass and the rest of the drives are
 // exactly what they were.
 //
+// 90.0.4 repinned it again, to the bubble the owner asked for: "make the bubble smaller for the
+// for you it should be how it was before this just with media controls". Section 8 now reads a
+// bubble-sized cell (the same 118px the other cards wear, no full-row span) with a play/pause
+// control and a save control on it, filled from the same pick. What 90.0.3 changed about the
+// placement (inside renderHome's wall markup, straight after stats) is still asserted exactly as
+// it was. The new daily rotation and the save are driven in dev/check-9004.cjs.
+//
 //   node dev/check-9002.cjs
 const fs = require('fs');
 const vm = require('vm');
@@ -56,6 +63,8 @@ const REC_FNS = [
   'scRecFold', 'scRecGenreGet', 'scRecGenreSet', 'scRecPlayable', 'scRecGenres',
   'scRecSeed', 'scRecRng', 'scRecCandidates', 'scRecScore', 'scRecSpan', 'scRecFit',
   'scRecFlow', 'scRecPick', 'scRecTitle', 'scRecRefresh', 'scRecOpen', 'scRecPlay',
+  'scRecDayKey', 'scRecHistoryRead', 'scRecRecent', 'scRecNoteMix', 'scRecIsQueued',
+  'scRecSavedName', 'scRecSaveName', 'scRecSave', 'scRecToggle',
   'scRecMountBar'
 ];
 const YEAR_FNS = [
@@ -136,7 +145,14 @@ function makeWorld(opts) {
     'var SC_REC_MAX_SEC = ' + constant('SC_REC_MAX_SEC') + ';',
     'var SC_REC_GUESS_SEC = ' + constant('SC_REC_GUESS_SEC') + ';',
     'var SC_REC_MAX_TRACKS = ' + constant('SC_REC_MAX_TRACKS') + ';',
+    'var SC_REC_HISTORY_KEY = ' + constant('SC_REC_HISTORY_KEY') + ';',
+    'var SC_REC_HISTORY_DAYS = ' + constant('SC_REC_HISTORY_DAYS') + ';',
+    'var SC_REC_BACK_LIFT = ' + constant('SC_REC_BACK_LIFT') + ';',
+    'var SC_REC_BACK_LIFT_2 = ' + constant('SC_REC_BACK_LIFT_2') + ';',
     'var scRecNonce = 0, scRecPickCache = null;',
+    'var queue = [], audioCtx = null, userPaused = false, playlists = {};',
+    'var saveMeta = function(){}, recoverAudio = function(){};',
+    'var activeAudio = function(){ return null; };',
     'var SC_WRAP_YEARS_KEY = ' + constant('SC_WRAP_YEARS_KEY') + ';',
     'var SC_WRAP_KEEP_YEARS = ' + constant('SC_WRAP_KEEP_YEARS') + ';',
     'var scYearLive = null, scYearDirty = false, scYearSavedAt = 0;',
@@ -526,8 +542,11 @@ console.log('\n8. The mix sits under the listening stats, and opens');
     /gridParts\.splice\(\(statsAt < 0 \? -1 : statsAt\) \+ 1, 0, heroCardHtml\)/.test(home));
   ok('...with the top of the wall as the fallback when that bubble is hidden',
     /statsAt < 0 \? -1 : statsAt/.test(home));
-  ok('...with a genre line, a title, a sub, the first songs and two buttons',
-    ['homeHeroGenre', 'homeHeroTitle', 'homeHeroSub', 'homeHeroSongs', 'homeHeroPlay', 'homeHeroOpen']
+  // 90.0.4 repinned: the card is bubble-sized again and keeps its media controls on the
+  // card itself, so the genre line, the first songs and the separate Open button are gone -
+  // the genre is in the title, and the whole bubble is the door.
+  ok('...with a title, a length line, a play control and a save control',
+    ['homeHeroTitle', 'homeHeroSub', 'homeHeroPlay', 'homeHeroSave']
       .every(id => home.includes('id="' + id + '"')));
   ok('...and it is not a bubble, so the drag and the size chips cannot take it',
     home.indexOf('id="homeHero"') > 0 && !/class="home-bubble[^"]*"[^>]*id="homeHero"/.test(page));
@@ -536,14 +555,24 @@ console.log('\n8. The mix sits under the listening stats, and opens');
     /try\{ renderHomeHero\(totalTracks\); \}catch\(_eHero\)\{\}/.test(home));
   const fn = grab('renderHomeHero');
   ok('the card reads the same pick the playlist does', /scRecPick\(\)/.test(fn));
-  ok('...Play starts the mix', /scRecPlay\(\)/.test(fn));
-  ok('...the whole card opens the playlist', /hero\.addEventListener\('click'/.test(fn) && /scRecOpen\(\)/.test(fn));
-  ok('...and a tap on Play or Open is not doubled', /closest\('button'\)/.test(fn));
+  // 90.0.4 repinned: the play button is a media control now, so it runs scRecToggle
+  // (play / pause / resume) instead of always starting the mix, and the save button keeps it.
+  ok('...Play runs the mix as a media control, not a one-way start', /scRecToggle\(\)/.test(fn) && !/scRecPlay\(\)/.test(fn));
+  ok('...the bookmark keeps this exact mix', /scRecSave\(\)/.test(fn));
+  ok('...the whole bubble opens the playlist', /hero\.addEventListener\('click'/.test(fn) && /scRecOpen\(\)/.test(fn));
+  ok('...and a tap on a control is not doubled', /closest\('button'\)/.test(fn));
   ok('...it says how long the mix runs', /fmtHomeDuration\(scRecSpan\(looked\)\)/.test(fn));
-  ok('...a song name is escaped before it is drawn', /escapeHtml\(String\(t\.name/.test(fn));
-  ok('...an empty library gets a disabled button, not a broken mix', /pBtn\.disabled = true/.test(fn));
-  ok('the card has its own styles, including the full-width slot in the wall',
-    /#homeHero\{/.test(page) && /#homeBubbles > #homeHero\{ grid-column:1 \/ -1/.test(page));
+  ok('...the genre is written into the title', /genre \? \('For You/.test(fn));
+  ok('...an empty library gets a disabled control, not a broken mix', /playBtn\.disabled = !pick\.length/.test(fn));
+  ok('...and a mix already kept says so on the bookmark', /saveBtn\.classList\.toggle\('saved'/.test(fn));
+  // 90.0.4 repinned: the owner asked for the bubble smaller, so the full-row span is gone and
+  // the card wears the same 118px the bubbles around it do.
+  ok('the card is bubble-sized in the wall, with no full-row span',
+    /#homeHero\{\s*position:relative;[^}]*min-height:calc\(118px \* var\(--hb-s, 1\)\)/.test(page) &&
+    /#homeBubbles > #homeHero\{ cursor:pointer/.test(page) &&
+    !/#homeBubbles > #homeHero\{ grid-column:1 \/ -1/.test(page));
+  ok('...and the play and save controls have their own corner styles',
+    /#homeHero \.hh-play\{/.test(page) && /#homeHero \.hh-save\{/.test(page));
   ok('the greeting still comes first on the page', page.indexOf('id="homeGreeting"') < page.indexOf('id="homeHero"'));
 }
 
@@ -557,24 +586,24 @@ console.log('\n9. The release itself');
   }
   ok('every inline script parses (' + scripts + ' scripts)', bad === 0, bad + ' failures');
 
-  // 90.0.3 repinned the release facts to the number now shipped. The notes assertions that
-  // follow name 90.0.3 because that is this harness's own entry; everything they check about
-  // it (one entry, six lines, above 90.0.2, no filtered word) is unchanged.
+  // 90.0.4 repinned the release facts to the number now shipped. The notes assertions that
+  // follow name 90.0.4 because that is this harness's own entry; everything they check about
+  // it (one entry, six lines, above 90.0.3, no filtered word) is unchanged.
   const vPage = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-  ok('the page is 90.0.3', vPage === '90.0.3', vPage);
+  ok('the page is 90.0.4', vPage === '90.0.4', vPage);
   ok('...three parts with the third a single digit', /^\d+\.\d+\.\d$/.test(String(vPage)), vPage);
   ok('the shell cache carries the same version', sw.includes('sidecut-shell-v' + vPage), vPage);
-  ok('the notes carry this release', page.includes("version: '90.0.3'"));
-  ok('...above the 90.0.2 entry',
-    page.indexOf("version: '90.0.3'") < page.indexOf("version: '90.0.2'"));
-  const entry = page.slice(page.indexOf("version: '90.0.3'"), page.indexOf("version: '90.0.2'"));
+  ok('the notes carry this release', page.includes("version: '90.0.4'"));
+  ok('...above the 90.0.3 entry',
+    page.indexOf("version: '90.0.4'") < page.indexOf("version: '90.0.3'"));
+  const entry = page.slice(page.indexOf("version: '90.0.4'"), page.indexOf("version: '90.0.3'"));
   ok('...with no word the Play channel filters',
     !/(streaming|streams?\b|from the source|pinned artist)/i.test(entry),
     (entry.match(/(streaming|streams?\b|from the source|pinned artist)/i) || [])[0]);
   const items = entry.split('\n').filter(l => /^      '/.test(l)).length;
   ok('...and six lines saying what changed', items === 6, items);
-  ok('...naming the mix, its hours, the listening stats it sits under and the tap that opens it',
-    /For You/.test(entry) && /hours?/i.test(entry) && /listening stats/i.test(entry) && /[Tt]ap/.test(entry));
+  ok('...naming the bubble, the controls on it, the daily mix and the save',
+    /For You/.test(entry) && /bubble/i.test(entry) && /play|pause/i.test(entry) && /every day/i.test(entry) && /save/i.test(entry));
 
   const { execFileSync } = require('child_process');
   for (const dir of ['ota', 'ota-play']) {

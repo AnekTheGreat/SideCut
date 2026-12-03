@@ -18,6 +18,95 @@ shipped release's number would make two builds claim one version `--` but everyt
 follows the rule above, and any unpublished work is rolled into the next legal number instead of
 getting a made-up label.
 
+## 90.0.4 (December 3, 2026): For You is a bubble with media controls again, a different mix every day, and one you can keep
+
+**The owner's instruction**: "it should change every day the songs in for you and create new
+mixes but if you rlly like one you can save it and make the bubble smaller for the for you it
+should be how it was before this just with media controls" - over a screenshot of 90.0.3's
+full-width card sitting between Listening stats and the ordinary bubbles.
+
+**THE BUBBLE IS A BUBBLE AGAIN.** 90.0.3 stretched the mix across the whole wall
+(`grid-column:1 / -1`, a 19px title, a paragraph, two 44px buttons). It takes one cell of the
+same grid Now playing and Top artists sit in now: `#homeHero` keeps its id and its placement
+(spliced straight after the `stats` bubble, top of the wall when that bubble is hidden) but
+wears the bubbles' own 118px `--hb-s` height, a 22px radius, the same `contain:paint`, the same
+`.hh-glow`, and a 14px title with an 11.5px line under it - the shape of the card it used to be
+before 90.0.2 ever drew a poster there. It is still **not** a `.home-bubble`, so `wireHomeBubbleDrag`,
+the `hb-size-*` cycle, the resize chip and `homeGridIsWhole()` cannot take it: the mix stays
+where the owner asked for it. `#homeBubbles > #homeHero{ grid-column:1 / -1 }` is gone, and the
+gate asserts its absence.
+
+**AND THE CONTROLS ARE ON IT.** The card no longer says "MADE FOR YOU / For You / 2h 32m - 50
+songs... / Starts with..." with two wide buttons. It says **For You** (or **For You - Rock**),
+**2h 32m - 50 songs, one playlist**, and wears two round controls in its corner: a play/pause
+button in the same coral circle as the Now playing bubble's, and a bookmark for the save. The
+play button is a real media control - new `scRecToggle()`: if the queue **is** this mix, in this
+order (`scRecIsQueued`, a plain element-by-element compare), it pauses and resumes it; if the
+queue is anything else it starts the mix. So Home never has two answers to "what is playing".
+The icon and the `playing` class follow the queue, and the painted card is refreshed on the wall's
+own early-return path too - the markup may be identical while the mix's clock and its play state
+are not, and 90.0.3 returned there without filling the card. The whole bubble is still the door
+(`scRecOpen()`), with the `closest('button')` guard so a tap on a control does not also open the
+list, plus Enter/Space for the keyboard.
+
+**THE SONGS CHANGE EVERY DAY - THE SEED ALONE WAS NOT ENOUGH.** The day was already in the seed,
+but a seed only reshuffles: the score (`plays`, favourites, the discovery bonus) put the same
+favourite-heavy songs at the top every morning, so "a different mix tomorrow" was the same songs
+in a new order. `scRecNoteMix(day, ids)` now writes each computed mix into `sidecut_recHistory`
+(seven days kept, keyed `YYYY-MM-DD` so the keys sort), and `scRecRecent()` hands `scRecPick` a
+lift: a song from **yesterday's** mix steps back `SC_REC_BACK_LIFT` (2.2), one from the day before
+`SC_REC_BACK_LIFT_2` (1.1), and today's own mix counts for nothing. `scRecScore` subtracts it. So
+today's mix is a genuinely different set of songs built from the same taste, a favourite returns
+after a day off rather than a week, and the day key (`scRecDayKey()`, local calendar, not UTC)
+is what both the seed and the history are keyed on.
+
+**AND ONE YOU LIKE CAN BE KEPT.** New `scRecSave()`: it takes the exact order `scRecPick()` is
+showing, and writes it as a real playlist named `For You - <genre> - <Dec 3>` (a second save the
+same day gets `(2)`). `scRecSavedName(ids)` compares the mix against every playlist element by
+element, so a mix already kept is recognised: the bookmark turns gold, its title says which
+playlist holds it, and saving again tells the owner instead of making a copy. A different mix the
+same day saves beside the first. It is offered in two places - the bubble's bookmark and a
+**Save this mix** chip in the genre rail - and it persists through `saveMeta()`, the same call
+the New playlist dialog makes.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-9004.cjs`, the new gate for this release, passes **68 assertions, 0
+failed** (63 of them before the bundles were rebuilt; the five release-fact drives passed after).
+The shipped functions are cut out of `index.html` and run in a vm against a fake library, store,
+player and page: the day key is a sortable local date and moves by a day, yesterday's ids carry
+2.2 and the day before 1.1 while today's own mix carries nothing, a mix is written down under
+today's key, building again with today's mix recorded as yesterday's keeps **less than half** of
+it, the history is capped at seven days, the same day reproduces the same list and New mix does
+not, and a remembered song is demoted rather than removed. Saving writes a playlist in the mix's
+exact order under a `For You ... <date>` name, persists once, repaints the strip and the list,
+toasts the name, makes no second copy on a second save, is recognised from the playlist itself,
+saves a different mix beside the first, saves nothing on an empty library, and carries the genre.
+The play control is driven: playing mix + press pauses, paused mix + press resumes (both through
+a fake `<audio>`), a different queue + press starts this mix from its first song, and an empty
+library says why. The page is read where it sits: the card still built into `renderHome`'s markup
+and spliced after `stats`, filled after `innerHTML` and again on the unchanged-markup path, the
+two controls with their own handlers, the bookmark's `saved` state, the bubble-sized CSS with no
+full-row span, and the save chip in the rail. Section 8 of `dev/check-9002.cjs` was **repinned to
+this release's contract, with a note at each place** - it now reads a title/length/play/save card
+instead of a genre line, a song list and two buttons, asserts `scRecToggle` rather than a one-way
+`scRecPlay`, and asserts the 118px cell instead of the full-width slot - and its release facts
+name 90.0.4; every other drive in it (the flow, the hours, the wrap, the lyrics pass, the tab,
+the film) is untouched and still passes. `dev/check-9001.cjs`'s two version facts were repinned the
+same way. The neighbouring gates still pass unchanged: 9002 **122**, 9001 **75**, 8594 **113**,
+8595 **55**, 8592 **77**, 8593 **81**, 85314 **38**.
+
+Not checked, and this is the honest part: **no phone, and nothing was looked at.** The bubble's
+size is asserted from the stylesheet (118px, one cell, no row span), not seen - in particular the
+cloud layout paints its bubbles as circles, and this card stays a rounded rectangle in one of its
+cells, which is intended but unseen on a screen. The daily rotation is arithmetic over a fake
+store: it proves yesterday's songs step back far enough to change at least half of a mix, not
+that a particular library sounds better for it, and a very small library cannot rotate at all
+(there is nothing to swap in) - the same mix will come back, which is honest rather than clever.
+The history lives in `localStorage` beside the genre, so clearing site data forgets the last week
+of mixes; a mix saved as a playlist never depends on it. And nobody listened to a saved mix to
+say it holds up as a playlist - it is the same order the flow built, frozen.
+
 ## 90.0.3 (December 3, 2026): the mix moves under your listening stats, opens on a tap, and runs for hours
 
 **The owner's instruction**: "clean up that UI move that below the listening stats and make it
