@@ -26781,7 +26781,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.1.8';
+  const APP_VERSION = '90.1.9';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27551,6 +27551,21 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // writes the trail Settings -> Widget reads, and now cancels the old notification and
   // deletes its channel instead of posting another one. The song's media notification is not
   // touched: that one is the player's control, not a diagnostic.
+  // 90.1.9 - the row does not survive the app being opened. 90.1.8 stopped posting the
+  // widget's breadcrumbs and cancelled the old row whenever another one was written, but
+  // Android keeps a posted notification across an app update - so installing the fixed
+  // build and opening it could still show the row the previous build left behind. The
+  // page now asks the widget plugin to clear it as the app boots and again when it comes
+  // back to the foreground (clearGhostDiag), which cancels id 7712 and deletes the
+  // "SideCut widget" channel. The trail in Settings -> Widget is untouched, and the
+  // song's media notification is still not this release's business.
+    { version: '90.1.9', date: 'December 3, 2026', title: 'The widget row leaves the shade when the app is opened', items: [
+      'The “SideCut widget” row - the one reading “page -> copy -> the copy is … bytes” - is taken out of the notification shade as soon as SideCut is opened, and the “SideCut widget” notification category goes with it.',
+      'This was the last way that row could linger: the phone keeps a posted notification across an app update, so installing the build that stopped posting them could still leave the old one in the shade until something else ran.',
+      'Nothing that helps a widget press was lost - the same trail is still under Settings -> Widget, and the widget itself is unchanged.',
+      'The song notification (cover, title, play/pause) is untouched: that one is the player’s control, not a diagnostic.',
+      'This one lives in the app itself, so it arrives in a new APK.'
+    ] },
     { version: '90.1.8', date: 'December 3, 2026', title: 'The widget keeps its notes to itself', items: [
       'The “SideCut widget” notification is gone. It was the widget’s own diagnostic trail - lines like “page -> copy -> the copy is … bytes” - posted into the notification shade every time the widget chain did something.',
       'The trail itself is still kept, and Settings -> Widget still shows it, so nothing that helped fix a widget press is lost.',
@@ -46070,6 +46085,26 @@ function _fallbackCopy(text){
   }
   window.__scWidgetResumeCheck = scWidgetResumeCheck;
   window.__scWidgetResumeRestored = scResumeRestoredSong;
+  // 90.1.9 - THE WIDGET'S OLD ROW DOES NOT OUTLIVE THE APP BEING OPENED.
+  //
+  // The builds before 90.1.8 posted a breadcrumb as a notification titled "SideCut
+  // widget" (id 7712), and Android keeps a posted notification across an app update -
+  // so the fixed build could still be showing the row the previous one left. This asks
+  // the widget plugin to cancel it and drop its channel: once at boot, and again when
+  // the app comes back to the foreground. The check above cannot do it, because it
+  // stands down while a song is playing - which is exactly when the row was there.
+  // A build without the method (anything before this release) rejects the call and the
+  // page ignores it; there is nothing to undo and nothing to say.
+  function scGhostClearRow(){
+    try{
+      var P = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SideCutWidget) || null;
+      if(!P || typeof P.clearGhostDiag !== 'function') return;
+      var p = P.clearGhostDiag({});
+      if(p && typeof p.catch === 'function') p.catch(function(){});
+    }catch(_eClear){}
+  }
+  window.__scGhostClearRow = scGhostClearRow;
+  try{ scGhostClearRow(); }catch(_eClear0){}
   // 83.0.9 - THE PRESS THAT ARRIVED A SECOND TOO EARLY IS THE NORMAL ONE.
   //
   // A cold boot has to hydrate the library out of the database before there is a queue
@@ -46096,6 +46131,8 @@ function _fallbackCopy(text){
   }
   document.addEventListener('visibilitychange', function(){
     if(document.visibilityState !== 'visible') return;
+    // 90.1.9 - coming back to the app is opening it as far as the shade is concerned.
+    try{ scGhostClearRow(); }catch(_eClearV){}
     // Debounced like the other resume paths: a phone being folded and unfolded
     // does not get to fire a bridge call per flicker.
     setTimeout(function(){ scWidgetResumeCheck(); }, 1200);

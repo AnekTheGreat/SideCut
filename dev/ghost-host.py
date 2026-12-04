@@ -92,8 +92,9 @@ import android.content.Context;
  * whether it gave up. The trail is kept for Settings -> Widget. It used to be posted in
  * the notification shade as well; 90.1.8 stopped that - the owner does not want a
  * breadcrumb in the shade - and takes the old one away the next time anything in the
- * widget chain runs. A breadcrumb must never be able to break the thing it describes,
- * so all of it stays best effort.
+ * widget chain runs. 90.1.9 clears it when the app is opened as well, because Android
+ * keeps a posted notification across an app update. A breadcrumb must never be able to
+ * break the thing it describes, so all of it stays best effort.
  *
  * The line break is built from (char) 10 rather than an escape sequence, so this file
  * stays free of backslashes (see the module docstring).
@@ -139,6 +140,20 @@ public final class GhostDiag {
      * widget chain runs. The trail itself is unchanged and still lives in
      * Settings -> Widget, where it is looked at on purpose.
      */
+    /**
+     * 90.1.9 - AND IT GOES THE MOMENT THE APP IS OPENED.
+     *
+     * 90.1.8 stopped posting these and took an old row away whenever another
+     * breadcrumb was written, which left one case out: install the fixed build, open
+     * it, and the row the previous build posted is still there - Android keeps a
+     * notification across an app update. The page now asks for this as it boots and
+     * again whenever it comes back to the foreground (clearGhostDiag, below), so
+     * opening SideCut is enough. No widget press, no swipe, no settings detour.
+     */
+    public static void clear(Context ctx) {
+        silence(ctx);
+    }
+
     private static void silence(Context ctx) {
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager)
@@ -518,6 +533,26 @@ PROVIDER_HELPERS = """    // ---- 83.0.6: the widget plays without opening the a
 
 """
 
+# 90.1.9 - THE ROW FROM AN OLD BUILD DOES NOT OUTLIVE THE APP BEING OPENED.
+# Kept separate from PLUGIN_METHODS so a tree that already carries the 83.x switch
+# methods (patched by an older generator) still gets this one added.
+CLEAR_METHOD = """    // 90.1.9 - the shade is cleared when the app is opened, not only when a
+    // breadcrumb runs. The page asks for this once as it boots and again when it
+    // comes back to the foreground. It cancels the diagnostic notification the
+    // builds before 90.1.8 posted (id 7712) and deletes its channel; a build with
+    // no such row, or a phone that never had one, just does nothing. The trail in
+    // Settings -> Widget is not touched.
+    @PluginMethod
+    public void clearGhostDiag(PluginCall call) {
+        try {
+            GhostDiag.clear(getContext());
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+"""
+
 PLUGIN_METHODS = """    // 83.0.7 - the page's own account of a resume: what it found, whether the phone
     // accepted the play, or what it had nothing to play with. "playing" is also the
     // one answer the hidden player trusts over the phone's own guess.
@@ -612,7 +647,7 @@ PLUGIN_METHODS = """    // 83.0.7 - the page's own account of a resume: what it 
         call.resolve(out);
     }
 
-"""
+""" + CLEAR_METHOD
 
 
 def replace_play_line(src):
@@ -679,14 +714,22 @@ def main():
              + 'public class SideCutWidgetProvider extends AppWidgetProvider {'), 1)
         write(PROVIDER, provider)
 
-    # ---- the switch, the trail and the page's report ----------------------------
+    # ---- the switch, the trail, the clear and the page's report -----------------
+    anchor = '    // Live job progress in the Android shade'
     plugin = open(PLUGIN).read()
     if 'ghostAskResume' not in plugin:
-        anchor = '    // Live job progress in the Android shade'
         if anchor not in plugin:
             print('ghost-host: ERROR the plugin has no place to put the switch')
             return 1
         plugin = plugin.replace(anchor, PLUGIN_METHODS + anchor, 1)
+        write(PLUGIN, plugin)
+    elif 'clearGhostDiag' not in plugin:
+        # 90.1.9 - a tree patched before this release has the switch methods but
+        # not the clear; add just that one rather than the whole block twice.
+        if anchor not in plugin:
+            print('ghost-host: ERROR the plugin has no place to put the clear')
+            return 1
+        plugin = plugin.replace(anchor, CLEAR_METHOD + anchor, 1)
         write(PLUGIN, plugin)
 
     if changed:
