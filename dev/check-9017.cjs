@@ -183,7 +183,9 @@ console.log('\n4. The page half of this release is unchanged, and the release is
 }
 const ver = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
 ok('the page is 90.1.7 or newer (' + ver + ')', atLeast(ver, '90.1.7'));
-ok('the version is three parts with a single-digit third', /^\d+\.\d+\.\d$/.test(ver), ver);
+// 90.2 - repinned: the version rule makes the release after 90.1.9 "90.2", which is two
+// numbers, so the shape is two parts or three with a single-digit third.
+ok('the version is two numbers, or three with a single-digit third', /^\d+\.\d+(\.\d)?$/.test(ver), ver);
 ok('the shell cache carries the same number', sw.includes('sidecut-shell-v' + ver), (sw.match(/sidecut-shell-v[\d.]+/) || [])[0]);
 ok('a 90.1.7 entry sits above 90.1.6',
   /version: '90\.1\.7'[\s\S]{0,4000}?version: '90\.1\.6'/.test(page));

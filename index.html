@@ -26781,7 +26781,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.1.9';
+  const APP_VERSION = '90.2';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27559,6 +27559,20 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // back to the foreground (clearGhostDiag), which cancels id 7712 and deletes the
   // "SideCut widget" channel. The trail in Settings -> Widget is untouched, and the
   // song's media notification is still not this release's business.
+  // 90.2 - AND LISTENING IS NOT A NOTIFICATION EITHER. The "Playing on SideCut" row
+  // was SideCutJobService: the hold gave a playing song a partial wake lock AND a
+  // dataSync foreground service whose notification named the track. A foreground
+  // service cannot exist without a notification, so the row cannot be hidden while
+  // the service runs - a song now asks for the lock alone (hold { quiet: true }),
+  // and the service is kept for a run that has to survive the freezer: a download,
+  // an export, a conversion. Same one hold, same owners, same release; only whether
+  // the notification comes with it changed.
+    { version: '90.2', date: 'December 3, 2026', title: 'A song no longer puts a row in the shade', items: [
+      'Listening no longer adds a notification. The “Playing on SideCut” row was the wake-lock service the app holds while it is away - it now holds only the part that keeps the song playing, so nothing is posted about what is playing.',
+      'That row could not be hidden while it existed: Android does not let a foreground service run without a notification. So the service is kept for the work that actually needs it - a download, an export, a conversion - and a song does not use it.',
+      'Everything you asked to be told about still is: a finished download, an export or conversion finishing, and a new release from an artist you pinned.',
+      'Nothing about the player, the library, the widget or the headphones changed - the same song keeps playing, and the controls work as before.'
+    ] },
     { version: '90.1.9', date: 'December 3, 2026', title: 'The widget row leaves the shade when the app is opened', items: [
       'The “SideCut widget” row - the one reading “page -> copy -> the copy is … bytes” - is taken out of the notification shade as soon as SideCut is opened, and the “SideCut widget” notification category goes with it.',
       'This was the last way that row could linger: the phone keeps a posted notification across an app update, so installing the build that stopped posting them could still leave the old one in the shade until something else ran.',
@@ -63972,6 +63986,7 @@ function _renderAhFromData(artistAlbums){
   // the first owner asks for it and released when the last one is done.
   var scHoldOwners = { job: false, stream: false, deck: false };
   var scHoldNative = false;
+  var scHoldService = false;   // 90.2 - the lock is held WITH a foreground service
   function scHoldText(){
     try{
       var t = (typeof scStreamSong === 'function') ? scStreamSong() : null;
@@ -63989,23 +64004,44 @@ function _renderAhFromData(artistAlbums){
     return 'Playing on SideCut';
   }
   function scHoldSync(){
-    var want = !!(scHoldOwners.job || scHoldOwners.stream || scHoldOwners.deck);
-    if(want === scHoldNative) return;
-    if(want){
-      // A build without the plugin answers null and nothing is held - the same way a
-      // browser runs without it - and the next ask tries again.
-      // 81.3 - THREE OWNERS NOW. A downloaded song asks for the hold as well, so the
-      // title names whichever song is making sound, and the count keeps a conversion
-      // that finishes in the background from stopping the service under it.
-      var playing = !!(scHoldOwners.stream || scHoldOwners.deck);
-      var title = scHoldOwners.stream ? scHoldText()
-        : (scHoldOwners.deck ? scDeckHoldText() : ((scRunJob && scRunJob.title) || 'Conversion'));
-      if(!scJobCall('hold', { title: title, sub: playing ? 'Playing on SideCut' : '' })) return;
-      scHoldNative = true;
-    } else {
+    var job = !!scHoldOwners.job;
+    var play = !!(scHoldOwners.stream || scHoldOwners.deck);
+    var want = job || play;
+    // 90.2 - A SONG TAKES THE LOCK, NOT THE NOTICE.
+    //
+    // This used to be one thing for both owners: a partial wake lock AND a dataSync
+    // foreground service whose notification named the song ("Playing on SideCut"),
+    // shown for as long as the app was away. The owner does not want a row about
+    // what is playing, and a foreground service cannot legally exist without one -
+    // so a song now takes the lock alone (`quiet`), which is the part that keeps the
+    // CPU awake with the screen off, and the service is kept for a run that really
+    // does have to survive the freezer: a download, an export, a conversion. An app
+    // that is making sound is not a cached process, so the sound keeps going; what a
+    // song gives up with the service is the guarantee against a low-memory kill.
+    if(!want){
+      if(!scHoldNative) return;
       scHoldNative = false;
+      scHoldService = false;
       scJobCall('release', {});
+      return;
     }
+    // A run needs the service; a song does not. The title still names whichever song is
+    // making sound (a quiet hold has no row to put it on), and a run that takes the hold
+    // over replaces it with its own - 81.3's rule, with the notification split off.
+    var quiet = !job;
+    var title = job ? ((scRunJob && scRunJob.title) || 'Conversion')
+      : (scHoldOwners.stream ? scHoldText() : scDeckHoldText());
+    // 90.2 - THE ONE CALL SITE SPEAKS FOR BOTH DIRECTIONS. A run starting while a song
+    // plays takes the hold again WITH the service; a run ending while the song carries on
+    // takes it again without, which is how the service - and its row - goes while the
+    // song keeps the lock. Nothing is restated when the state already matches, so a
+    // second song or a second progress tick costs nothing.
+    if(scHoldNative && scHoldService === !quiet) return;
+    scHoldNative = true;
+    scHoldService = !quiet;
+    // A build without the plugin answers null and nothing is held - the same way a
+    // browser runs without it - and the next ask tries again.
+    if(!scJobCall('hold', { title: title, sub: quiet ? 'Playing on SideCut' : '', quiet: quiet })) return;
   }
   function scHoldWant(owner){
     if(!scHoldOwners.hasOwnProperty(owner) || scHoldOwners[owner]) return;

@@ -86,8 +86,10 @@ ok('the changelog reads 81.3, 81.2, 81.1, 81, 80.9', (function () {
 })());
 
 // ─── [2] the hold has three owners, and counts them ─────────────────────────
+// 90.2 - repinned: the hold has a second flag now (whether a foreground service came
+// with the lock), so the sandbox declares it beside the one that was already there.
 const HOLD = inSandbox(
-  'var scHoldOwners = { job: false, stream: false, deck: false };\nvar scHoldNative = false;\n'
+  'var scHoldOwners = { job: false, stream: false, deck: false };\nvar scHoldNative = false;\nvar scHoldService = false;\n'
   + ['scHoldText', 'scDeckHoldText', 'scHoldSync', 'scHoldWant', 'scHoldDrop'].map(fnSrc).join('\n'),
   {
     calls: [],
@@ -114,18 +116,24 @@ const first = HOLD.calls[0] || { d: {} };
 ok('the hold names the deck song', first.d.title === 'Bobby \u00b7 Me', String(first.d.title));
 ok('and says what it is for', first.d.sub === 'Playing on SideCut', String(first.d.sub));
 HOLD.scHoldWant('job');
-ok('a conversion joining does not take a second hold', holds() === 1, String(holds()));
+// 90.2 - repinned: a run joining a song DOES take the hold again, because the hold a
+// song takes is quiet (no foreground service) and a run needs the service. It is the
+// same hold with the same release, taken once for each thing it has to cover.
+ok('a run joining a song re-takes the hold, because a run needs the service', holds() === 2, String(holds()));
 HOLD.scHoldDrop('deck');
 ok('the song ending does not release a hold the run still owns', releases() === 0, String(releases()));
 HOLD.scHoldDrop('job');
 ok('the last owner releases it', releases() === 1, String(releases()));
 HOLD.scHoldWant('deck');
-ok('a new song takes it again', holds() === 2, String(holds()));
+// 90.2 - repinned: one more hold exists by now (the run's re-take above), so the song
+// after it is the third call, not the second.
+ok('a new song takes it again', holds() === 3, String(holds()));
 HOLD.scHoldDrop('deck');
 HOLD.scHoldDrop('deck');
 ok('dropping twice releases once', releases() === 2, String(releases()));
 HOLD.scHoldWant('nobody');
-ok('an unknown owner is ignored', holds() === 2);
+// 90.2 - repinned for the same reason: the count is three by now, and it does not move.
+ok('an unknown owner is ignored', holds() === 3);
 HOLD.scHoldWant('job');
 const jobHold = HOLD.calls[HOLD.calls.length - 1];
 ok('a job-only hold is named Conversion', jobHold.d.title === 'Conversion', String(jobHold.d.title));

@@ -158,7 +158,11 @@ function driveHold() {
     s = build(true);
     s.scHoldWant(order[0]);
     s.scHoldWant(order[1]);
-    eq('two owners take one hold (' + order.join(' then ') + ')', calls.filter((c) => c.m === 'hold').length, 1);
+    // 90.2 - repinned: a song's hold is quiet (the lock alone, no foreground service),
+    // so a run that joins a song takes the same hold again to get the service it needs.
+    // A run that starts first needs no second call: the song just joins its service.
+    eq('two owners take the holds their work needs (' + order.join(' then ') + ')',
+       calls.filter((c) => c.m === 'hold').length, order[0] === 'job' ? 1 : 2);
     s.scHoldDrop(order[0]);
     eq('the first owner to finish does not release (' + order.join(' then ') + ')',
        calls.filter((c) => c.m === 'release').length, 0);
@@ -179,6 +183,9 @@ function driveHold() {
      /scRunJob\.native = true;\s*\n\s*scHoldWant\('job'\);/.test(PAGE));
   ok('a conversion gives it back through the arbiter',
      /scRunJob\.native = false; scHoldDrop\('job'\);/.test(PAGE));
+  // 90.2 - unchanged in meaning: the arbiter is still the only place that takes or
+  // releases the hold, and it now speaks for both directions (a run starting, a run
+  // ending) through that one call.
   eq('exactly one hold call site', (PAGE.match(/scJobCall\('hold'/g) || []).length, 1);
   eq('exactly one release call site', (PAGE.match(/scJobCall\('release'/g) || []).length, 1);
 }

@@ -108,6 +108,15 @@ public class SideCutJobService extends Service {
     /** Stop the service (and with it the notification) and let the CPU sleep again. */
     public static void stop(Context ctx) {
         releaseWake();
+        stopService(ctx);
+    }
+
+    /**
+     * 90.2 - THE RUN IS OVER, THE SONG IS NOT. Stop the service, and with it the
+     * notification, but leave the wake lock exactly where it is: a run that ends while
+     * music is playing must not take the phone's permission to keep playing with it.
+     */
+    public static void stopService(Context ctx) {
         try { ctx.stopService(new Intent(ctx, SideCutJobService.class)); } catch (Exception e) { }
     }
 
@@ -117,6 +126,10 @@ public class SideCutJobService extends Service {
      */
     public static void refresh(Context ctx, int pct) {
         try {
+            // 90.2 - A PROGRESS REFRESH IS NOT A REASON TO APPEAR. Only the service
+            // that is already running owns this notification, so a quiet hold (a song)
+            // can never post one by having its numbers refreshed.
+            if (!running) { return; }
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) { nm.notify(NOTIFICATION_ID, build(ctx, pct)); }
         } catch (Exception e) { }
@@ -201,7 +214,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 /**
  * The web layer's side of "a conversion keeps going in the background".
  *
- * hold()    - for the length of a run: wake lock + dataSync foreground service
+ * hold()    - for the length of a run: wake lock + dataSync foreground service.
+ *             With { quiet: true } it is the lock ALONE, no service and so no
+ *             notification - which is what a playing song asks for (90.2).
  * update()  - the run's progress, into the notification that service shows
  * release() - the run is over: both go back
  *
@@ -220,10 +235,26 @@ public class SideCutJobPlugin extends Plugin {
         try {
             String title = call.getString("title", "SideCut");
             String sub = call.getString("sub", "");
+            // 90.2 - A SONG ASKS FOR THE LOCK, NOT THE NOTICE.
+            //
+            // A dataSync foreground service cannot run without a notification, and
+            // its notification named the song ("Playing on SideCut") for as long as
+            // the app was away. The owner does not want a row about what is playing,
+            // so playback asks for this hold quietly: the wake lock above is taken
+            // (that is what keeps the CPU awake and the song going), and no service
+            // is started, so nothing is posted. A run - a download, an export, a
+            // conversion - asks for it without the flag and gets the service exactly
+            // as before.
+            boolean quiet = Boolean.TRUE.equals(call.getBoolean("quiet", false));
             SideCutJobService.setText(title, sub);
             SideCutJobService.holdWake(getContext());
-            if (!started) {
+            if (!quiet && !started) {
                 started = startService();
+            } else if (quiet && started) {
+                // 90.2 - a run ended while a song plays: the service (and its row) goes,
+                // the lock taken just above stays. This is the downgrade, in one call.
+                started = false;
+                SideCutJobService.stopService(getContext());
             }
             kept = SideCutJobService.isRunning();
         } catch (Exception e) {
