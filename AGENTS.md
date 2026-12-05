@@ -1,5 +1,184 @@
 # SideCut — repository memory
 
+## 90.3.1 (December 4, 2026 · 3:40 PM EDT): the headphones' unpause, from the door it actually lands on
+
+**The report**: "THE STUPID UNPAUSE ON HEADPHONES IS STILL NOT WORKING THIS CANNOT BE THAT HARD".
+The fourth release aimed at this button, so the useful thing to say first is what the three before
+it did and did not cover. 90.1.5 taught the app's own key door (`window.__scNativeKey`, the session
+`MainActivity` owns since 83.4.0) that a press names a **state**, and that a press naming the state
+already true means the other one. 90.1.6 gave that door a re-arm, an announcement and a held press.
+90.1.7 found and fixed the reason the door had never existed on the phone at all - nothing called
+`SideCutKeys.attach` - and proved it by reading the shipped dex.
+
+**ALL THREE OF THOSE ARE ABOUT ONE DOOR, AND A PHONE HAS TWO.** A media button goes to exactly one
+session: the app's own, or the card's - `@jofr/capacitor-media-session`, the session with the
+notification in the shade, whose handlers the page registers in
+`registerMediaSessionHandlers()`. The card's handlers were written long before 90.1.5 and were never
+given its rule. They read a press literally: `play` called `scTransportPlay`, `pause` called
+`scTransportPause`, whatever either of them found. `play()` on a song that is already playing is a
+silent no-op and pausing a paused deck is a silent no-op, so **on that door the button was dead in
+precisely the direction the owner kept reporting** - while the same press on the app's door worked,
+which is why every release that hardened the door left the report standing.
+
+**AND ONLY ONE SESSION WAS EVER TOLD WHAT WAS SOUNDING.** `scTransportKeyState()` is the one place
+in the file that states the truth (since 90.1.5 it reads `scKeySoundPlaying()` rather than its
+caller's intention) - and it wrote that truth to `window.SideCutKeys` and to nothing else. The
+card's session kept announcing whatever the last `mediaSetPlaybackState()` call had said, and a
+Bluetooth headset derives the direction of its one button from exactly that. So a pause the card
+missed left the phone saying "playing" over a paused deck, the headset sent **PAUSE**, the card's
+literal handler paused a song that was already paused, and the press that should have resumed
+nothing at all. One push, the same truth, both sessions - and deliberately **not** through
+`mediaSetPlaybackState()`, which also republishes the widget: this runs from the play/pause
+listeners of every element, including the idle twin a crossfade preloads, and those events must
+not put "paused" on the widget over a song that is sounding.
+
+**SO BOTH DOORS NOW READ THE PRESS THE SAME WAY.** The card's `play` handler pauses when
+`scKeySoundPlaying()` is true ("play on a song already playing, so it pauses"); its `pause` handler
+asks `scTransportPlay` when nothing is sounding and there is a deck to play ("pause on a silent
+player, so it starts"). `scTransportPlay` is the same door a play press uses, so the resume still
+clears the deliberate-pause mark, cancels the clock that would park the session, re-arms the
+controls and starts the same song on its own second. The film is still asked first in both
+handlers, so a press over the music video still belongs to the film; `stop` is still a stop; and
+`pause` with an empty deck still pauses rather than inventing a song. The stream's own pair, which
+`scStreamPhoneArm()` registers over the deck's while a song from the source is up, had the identical
+hole and gets the identical rule: a pause on a paused stream resumes it and clears
+`scStreamState.userPaused`.
+
+**NOTHING ABOUT THE APK, THE SONG OR THE LIBRARY MOVED.** No plugin, no manifest, no service, no
+Java: this is the page, so it arrives over the air in the bundle and needs no new build - which is
+what makes it worth trying tonight rather than after another Actions run.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-904.cjs` passes **42 assertions, 0 failed**, the new gate. It cuts
+`registerMediaSessionHandlers`, `scStreamPhoneArm` and `scTransportKeyState` out of the page by
+name and brace and runs them in a vm against fake elements, a fake card session and recorders - it
+does not read the code and hope. On the card's deck handlers: a **play** press on a sounding deck
+pauses it and starts nothing; a play press on a silent deck still starts it; a **pause** press on a
+silent deck starts it and pauses nothing; a pause press on a sounding deck is still
+`scTransportPause('media-session-pause')`; a film that owns the sound keeps the press in both
+directions and neither the deck nor the card session is touched; and a pause with no deck at all
+still pauses instead of inventing a song. On the stream's pair: a pause on a paused stream plays it
+and clears its deliberate mark, a pause on a sounding one still pauses it. On the state push: a
+sounding deck is announced `playing` to **both** sessions, a paused one `paused` to both, a caller
+that lies about the direction cannot make either session say the wrong thing, and the widget is
+proven untouched (no `pushWidgetState` from this path). The app's own door is read where it sits
+for both of its flips still being there (90.1.5's contract, unchanged). The page itself: all inline
+scripts parse (10 of them), the player, the transport and the stream's handlers are still wired.
+Release facts: the page and the shell cache are `90.3.1`, a `90.3.1` entry sits above 90.3 and says
+which door was missing the rule, the root manifest and this file carry it. Both OTA channels rebuilt
+to a fixed point and verify with `--check`. **One assertion in 90.1.5's gate was repinned, with a
+note in the file**: "the state pushed is read from the sound" used to require
+`window.SideCutKeys.state(scKeySoundPlaying() ? …)` inline and now requires the same fact through
+the one `const _keyPlaying = scKeySoundPlaying();` that both sessions are pushed from - it still
+asserts the caller's `what` never reaches a session. Every other drive in 9015 is untouched and
+still passes (**56**), and so do 903 **58**, 902 **44**, 9019 **42**, 9018 **22**, 9017 **31**,
+9016 **43**, 9004 **69**, 9002 **127**, 9001 **75**, 85310 **33**. 813 and 809 fail only their own
+pinned old-release facts (47/10 and 37/10), exactly as they did before this release.
+
+Bundles on this release: `ota/update.zip` **1406205 bytes**, `ota-play/update.zip` **1406219 bytes**.
+
+Not checked, and this is the honest part: **no phone, no Nothing Ear 3, no Bluetooth stack, nothing
+pressed.** What is proven is what each handler does to a fake deck when a press asks for a
+direction - not which session a particular Android build routes a particular bud's press to, and
+not that this phone's headset was sending the repeated direction this release defends against.
+That reading is the strongest available one and it is still a reading: the two doors differing is a
+fact in the code, and the report is the shape a press landing on the un-softened door produces
+(pause works, unpause does not). If the button is still dead after this bundle installs, the two
+things left to look at are the transport log (five taps on the version label - every press that
+arrives names the decision it got) and whether the installed APK has `SideCutKeys.attach` wired at
+all, which is an APK question and not a page one.
+
+## 90.3 (December 4, 2026 · 1:05 PM EDT): the hold is a lock and a row, not a foreground service
+
+**The block**: the Play Console would not save the release. The Foreground service permissions page
+listed two undeclared permissions - `FOREGROUND_SERVICE_DATA_SYNC` and
+`FOREGROUND_SERVICE_MEDIA_PLAYBACK` - and a declaration is per type, not per app: a description, a
+user-impact note and **a video, each**. The mediaPlayback one is the player and it is honest. The
+dataSync one was `SideCutJobService`, the hold 80.9 gave a conversion run so the screen could go off
+while an album downloaded. Two videos for an app that plays music, or one foreground service instead
+of two. The owner, on that second path: "you do that part".
+
+**WHAT THE HOLD IS NOW.** A `PARTIAL_WAKE_LOCK` and a notification, and nothing else.
+`SideCutJobService` is gone; `SideCutJobHold` is a final class with static state that takes the lock
+and posts the run's row with `NotificationManager`, and `SideCutJobPlugin` answers the page exactly
+as it did - `hold` / `update` / `release`, `{ running }`, the `quiet` flag. **The row is the same
+row**: same channel (`sidecut_job`), same id (`9001`), same `CATEGORY_PROGRESS`, same indeterminate
+bar until the run reports a percent, same cancel-on-release. A quiet hold - a song - still posts
+nothing and still keeps the lock, which is 90.2's split with the service taken out from under it.
+
+**WHAT IT COSTS, ON THE RECORD.** The service was bought for one thing the lock does not give: an
+app running a foreground service is not frozen and not killed. That protection is gone. A conversion
+that the low-memory killer takes at 60% loses the rest of its run; what it had already written is
+still in the library, and 80.3.3's resume-from-the-written-down-run still picks the rest up on the
+next start - but the run itself is no longer defensible against the killer, and 80.9's whole sentence
+about "a cached process is frozen and may be killed" now ends with a lock that cannot help. If that
+is seen happening, the way back is one type and one video per type, not a cleverer lock.
+
+**WHAT IT WINS.** Exactly one foreground-service type in the merged manifest - the player's
+`mediaPlayback`, declared by `dev/native-play.py` - so Google Play asks for one declaration and one
+video. That is the entire point of the release.
+
+**WHAT MOVED IN THE BUILD.** `patch-joblock.py` now writes `SideCutJobHold.java`, adds only
+`WAKE_LOCK`, and on a tree an older generator shaped it removes the `SideCutJobService` tag, its
+declaration and `FOREGROUND_SERVICE_DATA_SYNC`, and deletes the dead service class.
+`dev/native-holdtype.py` used to hand that service a mediaPlayback type; it is now the step that
+proves the hold is not a service - it strips any leftover dataSync line, fails the build if
+`SideCutJobHold.java` still calls `startForeground`, and fails if the player's `mediaPlayback`
+declaration has gone missing. `patch-sdk.py`'s hand-over and the `android-build.yml` step name say
+what they now do. Both build scripts resolve paths from the working directory, which is the tree
+being built - that is what lets a gate drive them against a synthetic tree. On the page there is no
+behaviour change at all: `APP_VERSION` `90.3`, the shell cache, the notes entry, and the two comment
+blocks in `scHoldSync` that used to say a run holds a service.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-903.cjs` passes **58 assertions, 0 failed**, the new gate. It does not read
+the generator and hope - it **runs it**, twice, on a tree shaped like the one the workflow builds (a
+`MainActivity` with the widget and audio-focus registrations, a manifest carrying the player's
+`mediaPlayback` service and permission). On a fresh tree it writes `SideCutJobHold.java` and no
+`SideCutJobService.java`; the hold is a plain final class with no `Service` import, no `ServiceInfo`
+and no `startForeground`, it still takes a non-reference-counted `PARTIAL_WAKE_LOCK`, still posts
+`nm.notify(NOTIFICATION_ID, ...)` with `CATEGORY_PROGRESS`, still builds balanced braces; the plugin
+still reads `quiet`, takes the lock **before** it decides about the row, posts only when the hold is
+not quiet, clears the row on the quiet downgrade and calls `stop()` on release, still answers
+`{ running: kept }`, and starts no service at all; the manifest gains `WAKE_LOCK`, carries **no**
+`FOREGROUND_SERVICE_DATA_SYNC`, no `SideCutJobService` and no `dataSync` type, while the player's
+service, its permission and `</manifest>` survive; `MainActivity` registers the plugin exactly once
+with both neighbours intact; a second run rewrites the same bytes and registers nothing twice. It
+drives a tree an older generator shaped - the service class, its `mediaPlayback|dataSync` tag and the
+dataSync permission - and asserts all three are gone after one run. It drives the hand-over step on
+a clean tree ("already applied"), on a tree whose stale lines were put back after the generator ran
+(it strips them and prints what it removed, with the player's declaration intact), and on a hold
+tampered into calling `startForeground`, which must fail the step with the reason - a build with a
+service and no declared type is a crashed service, not a warning. It reads the page where it sits:
+all ten inline scripts parse, a run still asks with `quiet: false`, a song still asks with
+`quiet: true`, and the two completion notifications and the player are untouched. Release facts: the
+page and the shell cache are `90.3`, a `90.3` entry sits above 90.2 naming the service it removes,
+`updates.json` is `90.3`, and this file carries the entry.
+
+**One gate was repinned, with a note at each moved assertion.** `dev/check-902.cjs` section 3 read
+"the run still gets a real dataSync foreground service" because that is what 90.2 shipped; its seven
+drives now assert the same contract one layer down - a song posts no row, a run posts one, and the
+hold is not a foreground service at all. It passes **44**. Every neighbouring gate still passes
+unchanged: 9019 **42**, 9018 **22**, 9017 **31**, 9016 **43**, 9015 **56**, 9004 **69**, 9002 **127**,
+9001 **75**, 85310 **33**. Both OTA channels rebuilt to a fixed point and verify with `--check`.
+
+Bundles on this release: `ota/update.zip` **1404895 bytes**, `ota-play/update.zip` **1404908 bytes**.
+
+**THIS IS AN APK.** The plugin, the hold and the manifest are native; the page half is a version and
+a notes entry. Nothing reaches a phone until a new APK is installed - the OTA bundle alone changes
+nothing about the service.
+
+Not checked, and this is the honest part: **no phone, no Gradle, no Android build here.** What is
+proven is what the generator writes into a tree and what an older tree is cleaned to, on fakes and
+reads - not that this Android build compiles it, not that the row appears in a real shade, and above
+all not that a conversion survives the screen going off without the service it used to have. That
+last one is the trade this release makes, and it cannot be settled from here: it needs a real album
+converted with the screen off and the phone left alone. If that run dies, the honest reading is that
+the service was carrying it, and the fix is to put the type back and film the second video - not to
+add a lock that cannot hold a process.
+
 ## 90.2 (December 3, 2026 · 9:27 PM EDT): a song no longer puts a row in the shade
 
 **The report**: another screenshot of the shade with "SideCut Full" open on two rows - the widget

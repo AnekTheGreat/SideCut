@@ -78,16 +78,16 @@ if n5 == 0:
 open(WRAPPER, 'w').write(new_src)
 print('set Gradle wrapper=%s in %s' % (GRADLE_VERSION, WRAPPER))
 
-# ---- 4) HAND-OVER: the hold's foreground-service type ----
-# This step is the first thing in android-build.yml that runs after
-# patch-joblock.py has written the hold, and nothing under .github/workflows/ can be
-# reached by a release commit (GitHub refuses an Actions token there) - so the type a
-# song needs has to arrive through dev/, the same way dev/widget-sizes.py and
-# dev/native-play.py do. It edits the project this build already has; it never touches
-# the repo. A failure is fatal: building with the wrong service type is the bug.
+# ---- 4) HAND-OVER: the hold is a lock, not a foreground service (90.3) ----
+# This step is the last thing in android-build.yml that runs before Gradle, and nothing
+# under .github/workflows/ can be reached by a release commit (GitHub refuses an Actions
+# token there) - so the proof that the hold declares no dataSync service has to arrive
+# through dev/, the same way dev/widget-sizes.py and dev/native-play.py do. It edits the
+# project this build already has; it never touches the repo. A failure is fatal: a
+# manifest that still asks Google Play to declare dataSync is the bug this step prevents.
 HOLD = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'dev', 'native-holdtype.py'))
 if not os.path.exists(HOLD):
-    sys.exit('FATAL: %s missing - it gives the hold its mediaPlayback type.' % HOLD)
+    sys.exit('FATAL: %s missing - it takes the dataSync declaration out of the manifest.' % HOLD)
 rc = subprocess.call([sys.executable, HOLD])
 if rc != 0:
-    sys.exit('FATAL: dev/native-holdtype.py failed (%d) - the hold would be the wrong type.' % rc)
+    sys.exit('FATAL: dev/native-holdtype.py failed (%d) - the manifest would still declare a dataSync service.' % rc)

@@ -19964,6 +19964,16 @@ function startLyricsAutoScroll(keepPos, noReset) {
       });
       mediaSetActionHandler('pause', function(){
         var a = el();
+        // 90.3.1 - A PAUSE ON A SILENT STREAM MEANS PLAY, for the same reason as the deck's
+        // handler: the direction the headset sends comes from what the phone announced, and
+        // pausing something that is already paused is the press that did nothing.
+        if(a && a.paused){
+          scStreamState.userPaused = false;
+          try{ scTransportPress(); }catch(_eSpFlip){}
+          if(!a.src && scStreamState.curId){ scStreamPlay(scStreamState.curId); return; }
+          try{ Promise.resolve(a.play()).catch(function(){}); }catch(_eSpFlipPlay){}
+          return;
+        }
         scStreamState.userPaused = true;
         if(a && !a.paused){ try{ a.pause(); }catch(_ePpa){} }
       });
@@ -26781,7 +26791,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.2';
+  const APP_VERSION = '90.3.1';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27567,6 +27577,33 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // and the service is kept for a run that has to survive the freezer: a download,
   // an export, a conversion. Same one hold, same owners, same release; only whether
   // the notification comes with it changed.
+  // 90.3.1 - THE OTHER DOOR HAD NEITHER HALF OF 90.1.5.
+  // There are two things on a phone that can hand the app a press: the session
+  // MainActivity owns (window.__scNativeKey, 83.4.0) and the card's own session
+  // (@jofr/capacitor-media-session, the one with the notification in the shade).
+  // 90.1.5 taught the app's door that a press names a STATE, and that a press naming
+  // the state already true means the other one - play on a playing song pauses,
+  // pause on a silent player starts it. The card's handlers were never given that
+  // rule, so a press that landed there was obeyed literally: pause on a deck that was
+  // already paused paused it again, and the button looked dead in exactly one
+  // direction - which is the report. They read it now, the same way the door does.
+  // AND ONLY ONE SESSION WAS EVER TOLD THE TRUTH. scTransportKeyState pushed the
+  // sound's real state to the app's session and to nothing else, so the card could go
+  // on announcing "playing" over a paused deck - and a bud derives the direction of
+  // its one button from that. It is pushed to both now.
+    { version: '90.3.1', date: 'December 4, 2026', title: 'The headphones\u2019 unpause works whichever door the press comes in', items: [
+      'One button, two directions, and only one of the app\u2019s two press receivers had learned that a press naming the state already true means the other one. Play on a song that is already playing pauses it; pause on a silent player starts it - on the lock screen and the notification exactly as on the headphones.',
+      'The card\u2019s own session is now told what is really sounding, not what the app last meant, so a headset stops sending the direction the phone already had.',
+      'Nothing else changed: the same songs, the same library, the same player, the same notification.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
+    { version: '90.3', date: 'December 4, 2026', title: 'A conversion keeps its lock and its row, and stops being a background service', items: [
+      'The hold that keeps a conversion running is the same lock and the same progress row in the shade as before - it just no longer runs as a foreground service, so the app has one background service left to answer for instead of two.',
+      'Nothing changed in your hands: a conversion still shows its progress, still keeps going with the screen off, and still finishes with the notification you asked for.',
+      'What it gives up is the protection against Android reclaiming the app when memory is short. The lock keeps the phone awake; only a foreground service could have kept the process alive.',
+      'A song still takes the lock alone with no row, and the player, the library, the widget and the headphones are untouched.',
+      'This one lives in the app itself, so it arrives in a new APK.'
+    ] },
     { version: '90.2', date: 'December 3, 2026', title: 'A song no longer puts a row in the shade', items: [
       'Listening no longer adds a notification. The “Playing on SideCut” row was the wake-lock service the app holds while it is away - it now holds only the part that keeps the song playing, so nothing is posted about what is playing.',
       'That row could not be hidden while it existed: Android does not let a foreground service run without a notification. So the service is kept for the work that actually needs it - a download, an export, a conversion - and a song does not use it.',
@@ -46627,9 +46664,31 @@ function _fallbackCopy(text){
   // reads as an intention, and it is deliberately not used to decide.
   function scTransportKeyState(what){
     try{
+      const _keyPlaying = scKeySoundPlaying();
       if(window.SideCutKeys && typeof window.SideCutKeys.state === 'function'){
-        window.SideCutKeys.state(scKeySoundPlaying() ? 'playing' : 'paused');
+        window.SideCutKeys.state(_keyPlaying ? 'playing' : 'paused');
       }
+      // 90.3.1 - AND THE CARD'S SESSION IS TOLD THE SAME THING.
+      //
+      // There are two sessions on a phone that can receive a press, and this door only ever
+      // told one of them. The card's session (@jofr/capacitor-media-session) is the one with
+      // the notification in the shade, and it went on announcing whatever the last
+      // mediaSetPlaybackState() call said - while a headset derives the direction of its one
+      // button from exactly that. So a pause the card missed left the phone saying "playing"
+      // over a paused deck, the buds sent PAUSE, and the press was obeyed as a pause of a song
+      // that was already paused. One push, the same truth, both sessions.
+      //
+      // Deliberately NOT mediaSetPlaybackState(): that also republishes the widget, and this
+      // runs from the play/pause listeners of every element - including the idle twin a
+      // crossfade preloads, whose events must not put "paused" on the widget over a song that
+      // is sounding.
+      try{
+        if(capMediaSessionActive && capPluginUsable){
+          capQuiet(capMediaSessionActive.setPlaybackState({ playbackState: _keyPlaying ? 'playing' : 'paused' }));
+        } else if('mediaSession' in navigator){
+          try{ navigator.mediaSession.playbackState = _keyPlaying ? 'playing' : 'paused'; }catch(_eKeyNav){}
+        }
+      }catch(_eKeyCard){}
     }catch(_eKeyState){}
   }
   // 90.1.6 - A PHONE THAT CANNOT HEAR THE BUTTON IS TOLD SO, ONCE.
@@ -46683,6 +46742,21 @@ function _fallbackCopy(text){
         scTransportNote('the headphones -> the music video');
         return;
       }
+      // 90.3.1 - A PLAY PRESS ON A SONG THAT IS ALREADY PLAYING MEANS PAUSE.
+      //
+      // This is the rule 90.1.5 gave the app's own key door, and this door never got it.
+      // The two are separate: a phone routes a media button to ONE session, and the card's
+      // session (@jofr/capacitor-media-session) is the one with the notification in the
+      // shade - so a press that lands here used to be obeyed literally. play() on a song
+      // that is already playing is a silent no-op, which reads as a dead button. Reading
+      // the press as a toggle is what makes one button do the one thing the owner can mean,
+      // whichever way the phone leaned when it chose a direction.
+      if(scKeySoundPlaying()){
+        scTransportNote('the lock screen -> play on a song already playing, so it pauses');
+        scTransportPause('the lock screen');
+        scTransportKeyState('paused');
+        return;
+      }
       // 83.3.0 - one door: wake the mixer, start the song, say what happened.
       if(scTransportPlay('the headphones or the lock screen')) return;
       try{ scTransportPress(); }catch(e){}
@@ -46709,6 +46783,19 @@ function _fallbackCopy(text){
       // 85.3.6 - and it pauses the film, not a deck that is already paused.
       if(typeof window.__scVideoTransportPress === 'function' && window.__scVideoTransportPress('pause')){
         scTransportNote('the headphones -> the music video paused');
+        return;
+      }
+      // 90.3.1 - AND A PAUSE PRESS ON A SILENT PLAYER MEANS PLAY. The mirror of the play
+      // handler above, and the half the owner's report sits on: a headset derives the
+      // direction it sends from the state the phone announces, so a session that said
+      // "playing" over a paused deck sends PAUSE - and obeying that literally paused a song
+      // that was already paused, every time, for as long as the two disagreed. The app's own
+      // door has answered this since 90.1.5; this one answers it now, and asks for the song
+      // the same way a play press does (scTransportPlay clears the deliberate-pause mark,
+      // cancels the clock that would park the session, re-arms the controls and starts it).
+      if(!scKeySoundPlaying() && activeAudio()){
+        scTransportNote('the lock screen -> pause on a silent player, so it starts');
+        scTransportPlay('the lock screen');
         return;
       }
       // 81.6 - REMEMBER WHERE THIS PAUSE CAME FROM. A pause pressed on the headphones
@@ -63986,7 +64073,7 @@ function _renderAhFromData(artistAlbums){
   // the first owner asks for it and released when the last one is done.
   var scHoldOwners = { job: false, stream: false, deck: false };
   var scHoldNative = false;
-  var scHoldService = false;   // 90.2 - the lock is held WITH a foreground service
+  var scHoldService = false;   // 90.2 - the lock is held WITH the run's row (no service since 90.3)
   function scHoldText(){
     try{
       var t = (typeof scStreamSong === 'function') ? scStreamSong() : null;
@@ -64018,6 +64105,13 @@ function _renderAhFromData(artistAlbums){
     // does have to survive the freezer: a download, an export, a conversion. An app
     // that is making sound is not a cached process, so the sound keeps going; what a
     // song gives up with the service is the guarantee against a low-memory kill.
+    //
+    // 90.3 - AND A RUN NO LONGER HAS ONE EITHER. What a run asks for is still the lock
+    // and still its own progress row; the row is posted by the plugin itself instead of
+    // being a foreground service's notification, so the app declares one
+    // foreground-service type - the player's - instead of two. The row is the same row.
+    // What a run has given up is the part a service bought: the process cannot be killed
+    // under it. `quiet` still means "no row", which is what a song wants.
     if(!want){
       if(!scHoldNative) return;
       scHoldNative = false;

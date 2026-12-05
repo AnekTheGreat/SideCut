@@ -5,63 +5,88 @@ background".
 
 WHY THIS EXISTS, in Android's own terms. A batch of songs is minutes of work, and the
 owner starts it and puts the phone down. From that moment the app is in the background,
-and Android does two things to a backgrounded app that a download cannot survive:
+and Android does this to a backgrounded app that a download cannot survive:
 
   * with the screen off, the CPU sleeps. Nothing runs - not the WebView's timers, not a
     range read in flight - unless something holds a wake lock.
-  * a cached process is frozen and can be killed. A foreground service is what makes the
-    process neither: an app running one keeps its oom_adj, and the OS will not freeze it.
 
 So the web layer asks for a "hold" for the length of a run (index.html: scRunJobStart /
-scRunJobNote / scRunJobEnd), and this plugin answers it with a PARTIAL_WAKE_LOCK plus a
-dataSync foreground service carrying the run's own progress in the notification.
+scRunJobNote / scRunJobEnd), and this plugin answers it with a PARTIAL_WAKE_LOCK and the
+run's own progress row in the notification shade.
+
+90.3 - IT IS NO LONGER A FOREGROUND SERVICE. It was one: a dataSync service whose
+notification carried the run's progress. Google Play then wants a declaration for every
+foreground-service type an app uses - a description, a use case and a VIDEO, per type -
+and FOREGROUND_SERVICE_DATA_SYNC sat on that list beside the player's mediaPlayback,
+which is a second video for work the owner never sees. The service was bought for one
+thing the wake lock does not give: an app running a foreground service is not frozen and
+not killed. A run that is killed loses what it had not finished.
+
+So the trade is written down here instead of hidden. THE ROW STAYS, THE SERVICE GOES:
+hold() still takes the lock, and a run still gets its progress row - posted with
+NotificationManager, not startForeground - so nothing the owner asked to be told about
+was lost, and the shade looks exactly as it did. What is gone is the guarantee against a
+low-memory kill in the middle of an album: the lock keeps the CPU awake, and it cannot
+keep a cached process alive on its own. That is the price of one foreground-service
+declaration instead of two, and it is the whole of the change.
 
 WHAT IT DELIBERATELY DOES NOT DO. It never throws at the web layer and never fails a
-conversion: every call is wrapped, and a device that refuses the foreground service
-(Android 12+ forbids starting one from the background; the permission can be denied)
-falls back to the wake lock alone, which is still the part that keeps the CPU awake.
-It also stops the moment the run ends - the notification and the lock are released
-together, so a finished album costs nothing. A browser has no such plugin and never
-calls it (the page holds a Web Lock instead), and a build older than this one simply
-does not answer, which the page treats as "no native hold here".
+conversion: every call is wrapped. It also stops the moment the run ends - the row and
+the lock are released together, so a finished album costs nothing. A browser has no such
+plugin and never calls it (the page holds a Web Lock instead), and a build older than
+this one simply does not answer, which the page treats as "no native hold here".
+
+WHAT IT WRITES INTO THE MANIFEST: WAKE_LOCK, and nothing else. No <service>, no
+FOREGROUND_SERVICE_DATA_SYNC - the one foreground service left in the app is the
+player's (dev/native-play.py, mediaPlayback). dev/native-holdtype.py used to hand this
+hold a mediaPlayback type; it is now the step that proves the hold is not a service.
 
 Runs AFTER `npx cap add android` and AFTER patch-widget.py (this extends the plugin
-registration that writes). Idempotent and safe to re-run.
+registration that writes). Idempotent and safe to re-run. Paths are resolved from the
+working directory, which is the tree being built - that is also how dev/check-903.cjs
+drives it against a synthetic tree.
 """
 import os
 import sys
 
 PKG_PATH = 'com/SideCut/myapp'
 APP_ID = 'com.SideCut.myapp'
-BASE = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+BASE = os.path.abspath('.')
 JAVA_DIR = os.path.join(BASE, 'android', 'app', 'src', 'main', 'java', PKG_PATH)
 MAIN_ACTIVITY = os.path.join(JAVA_DIR, 'MainActivity.java')
 MANIFEST = os.path.join(BASE, 'android', 'app', 'src', 'main', 'AndroidManifest.xml')
 
-SERVICE_JAVA = """package %s;
+HOLD_FILE = os.path.join(JAVA_DIR, 'SideCutJobHold.java')
+SERVICE_FILE = os.path.join(JAVA_DIR, 'SideCutJobService.java')
+
+
+HOLD_JAVA = """package %s;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.Service;
 import android.content.Context;
-import android.content.Intent;
-import android.content.pm.ServiceInfo;
 import android.os.Build;
-import android.os.IBinder;
 import android.os.PowerManager;
 
 import androidx.core.app.NotificationCompat;
 
 /**
- * The foreground service a conversion run holds, and the wake lock it holds with it.
+ * The hold a conversion run takes: a wake lock and a row in the shade.
  *
- * An app with the screen off is suspended by Android and a suspended app does not read
- * a range; a cached process is frozen and may be killed, and a foreground service is
- * what keeps this one out of that bucket. Both are released together when the run ends
- * (see SideCutJobPlugin.release), so a finished album costs no battery.
+ * An app with the screen off is suspended by Android, and a suspended app does not read
+ * a range; the lock is what keeps the CPU awake for the length of a run. The row is the
+ * run's own progress, so the owner can see it is still working.
+ *
+ * 90.3 - A NOTIFICATION IS NOT A SERVICE. This used to be a dataSync foreground service,
+ * which is what a row like this normally rides on. A foreground service survives the
+ * low-memory killer, and it also costs the app a Google Play declaration - a second
+ * description and a second video - for work that is not playback. So the service is
+ * gone and the row is posted directly: the lock and the notification are both still
+ * here, the protection against being killed is not. Stopping the run (release) cancels
+ * the row and gives the lock back; a song that is still playing keeps its lock (90.2).
  */
-public class SideCutJobService extends Service {
+public final class SideCutJobHold {
 
     public static final int NOTIFICATION_ID = 9001;
     private static final String CHANNEL_ID = "sidecut_job";
@@ -69,11 +94,14 @@ public class SideCutJobService extends Service {
     private static final String WAKE_TAG = "SideCut:conversion";
 
     private static PowerManager.WakeLock wakeLock = null;
-    private static boolean running = false;
+    private static boolean posted = false;
     private static String title = "SideCut";
     private static String detail = "";
 
-    public static synchronized boolean isRunning() { return running; }
+    private SideCutJobHold() { }
+
+    /** Is the run's row up? The plugin answers the page's hold() with this. */
+    public static synchronized boolean isPosted() { return posted; }
 
     public static synchronized void setText(String t, String d) {
         if (t != null && t.length() > 0) { title = t; }
@@ -105,34 +133,50 @@ public class SideCutJobService extends Service {
         }
     }
 
-    /** Stop the service (and with it the notification) and let the CPU sleep again. */
-    public static void stop(Context ctx) {
-        releaseWake();
-        stopService(ctx);
+    /** Put the run's row up. A phone that will not take a notification just gets none. */
+    public static synchronized void post(Context ctx, int pct) {
+        if (!postNotice(ctx, pct)) { return; }
+        posted = true;
     }
 
     /**
-     * 90.2 - THE RUN IS OVER, THE SONG IS NOT. Stop the service, and with it the
-     * notification, but leave the wake lock exactly where it is: a run that ends while
-     * music is playing must not take the phone's permission to keep playing with it.
+     * The run's own numbers, into a row that is already up.
+     *
+     * 90.2 - A PROGRESS REFRESH IS NOT A REASON TO APPEAR. Only a run owns this row, so
+     * a quiet hold (a song) can never post one by having its numbers refreshed.
      */
-    public static void stopService(Context ctx) {
-        try { ctx.stopService(new Intent(ctx, SideCutJobService.class)); } catch (Exception e) { }
+    public static synchronized void refresh(Context ctx, int pct) {
+        if (!posted) { return; }
+        postNotice(ctx, pct);
     }
 
     /**
-     * Rebuild the notification with the run's own numbers. `pct` below zero means the
-     * run has not reported a percentage yet (an indeterminate bar).
+     * 90.2's downgrade, without a service: the row goes, and the lock taken just before
+     * it stays where it is, because a song is still playing.
      */
-    public static void refresh(Context ctx, int pct) {
+    public static synchronized void clearRow(Context ctx) {
+        posted = false;
         try {
-            // 90.2 - A PROGRESS REFRESH IS NOT A REASON TO APPEAR. Only the service
-            // that is already running owns this notification, so a quiet hold (a song)
-            // can never post one by having its numbers refreshed.
-            if (!running) { return; }
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) { nm.notify(NOTIFICATION_ID, build(ctx, pct)); }
+            if (nm != null) { nm.cancel(NOTIFICATION_ID); }
         } catch (Exception e) { }
+    }
+
+    /** The run is over: the row goes and the CPU may sleep again. */
+    public static void stop(Context ctx) {
+        clearRow(ctx);
+        releaseWake();
+    }
+
+    private static boolean postNotice(Context ctx, int pct) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) { return false; }
+            nm.notify(NOTIFICATION_ID, build(ctx, pct));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static Notification build(Context ctx, int pct) {
@@ -165,45 +209,10 @@ public class SideCutJobService extends Service {
         }
         return b.build();
     }
-
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        try {
-            Notification n = build(getApplicationContext(), -1);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-            } else {
-                startForeground(NOTIFICATION_ID, n);
-            }
-            running = true;
-        } catch (Throwable t) {
-            // Android 12+ refuses a foreground service started from the background and
-            // the permission can be refused outright. Neither may take the process with
-            // it - the web layer's run carries on, kept awake by the lock alone.
-            running = false;
-        }
-        // Do not resurrect a run the OS killed: the web layer's songs are gone with it.
-        return START_NOT_STICKY;
-    }
-
-    @Override
-    public void onDestroy() {
-        running = false;
-        super.onDestroy();
-    }
-
-    @Override
-    public IBinder onBind(Intent intent) { return null; }
 }
 """ % APP_ID
 
 PLUGIN_JAVA = """package %s;
-
-import android.content.Context;
-import android.content.Intent;
-import android.os.Build;
-
-import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -214,20 +223,25 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 /**
  * The web layer's side of "a conversion keeps going in the background".
  *
- * hold()    - for the length of a run: wake lock + dataSync foreground service.
- *             With { quiet: true } it is the lock ALONE, no service and so no
- *             notification - which is what a playing song asks for (90.2).
- * update()  - the run's progress, into the notification that service shows
+ * hold()    - for the length of a run: wake lock + the run's progress row.
+ *             With { quiet: true } it is the lock ALONE, no row - which is what a
+ *             playing song asks for (90.2).
+ * update()  - the run's progress, into the row that is already up
  * release() - the run is over: both go back
  *
- * Every method resolves. None of them may fail a conversion: a phone that will not give
- * the app a foreground service (Android 12+ refuses one started from the background)
- * still gets the wake lock, which is the part that keeps the CPU running.
+ * 90.3 - NO FOREGROUND SERVICE. A run used to start one, so Android would not kill the
+ * process; that service is what pushed a second Google Play permission declaration (and
+ * a second video) onto the app. The row is now posted by SideCutJobHold itself. The page
+ * asks the same questions and gets the same answers - { running: true } means the row is
+ * up - and a phone that refuses the notification still gets the wake lock.
+ *
+ * Every method resolves. None of them may fail a conversion.
  */
 @CapacitorPlugin(name = "SideCutJob")
 public class SideCutJobPlugin extends Plugin {
 
-    private boolean started = false;
+    /** Is the run's row this plugin's to take down? */
+    private boolean shown = false;
 
     @PluginMethod
     public void hold(PluginCall call) {
@@ -235,28 +249,29 @@ public class SideCutJobPlugin extends Plugin {
         try {
             String title = call.getString("title", "SideCut");
             String sub = call.getString("sub", "");
-            // 90.2 - A SONG ASKS FOR THE LOCK, NOT THE NOTICE.
+            // 90.2 - A SONG ASKS FOR THE LOCK, NOT THE ROW.
             //
-            // A dataSync foreground service cannot run without a notification, and
-            // its notification named the song ("Playing on SideCut") for as long as
-            // the app was away. The owner does not want a row about what is playing,
-            // so playback asks for this hold quietly: the wake lock above is taken
-            // (that is what keeps the CPU awake and the song going), and no service
-            // is started, so nothing is posted. A run - a download, an export, a
-            // conversion - asks for it without the flag and gets the service exactly
-            // as before.
+            // The row named the song ("Playing on SideCut") for as long as the app was
+            // away, and the owner does not want a row about what is playing, so playback
+            // asks for this hold quietly: the wake lock is taken either way (that is what
+            // keeps the CPU awake and the song going), and nothing is posted. A run - a
+            // download, an export, a conversion - asks for it without the flag and gets
+            // its progress row exactly as before.
             boolean quiet = Boolean.TRUE.equals(call.getBoolean("quiet", false));
-            SideCutJobService.setText(title, sub);
-            SideCutJobService.holdWake(getContext());
-            if (!quiet && !started) {
-                started = startService();
-            } else if (quiet && started) {
-                // 90.2 - a run ended while a song plays: the service (and its row) goes,
-                // the lock taken just above stays. This is the downgrade, in one call.
-                started = false;
-                SideCutJobService.stopService(getContext());
+            SideCutJobHold.setText(title, sub);
+            SideCutJobHold.holdWake(getContext());
+            if (!quiet) {
+                if (!shown || !SideCutJobHold.isPosted()) {
+                    SideCutJobHold.post(getContext(), -1);
+                }
+                shown = SideCutJobHold.isPosted();
+            } else if (shown) {
+                // 90.2 - a run ended while a song plays: the row goes, the lock taken just
+                // above stays. This is the downgrade, in one call.
+                shown = false;
+                SideCutJobHold.clearRow(getContext());
             }
-            kept = SideCutJobService.isRunning();
+            kept = SideCutJobHold.isPosted();
         } catch (Exception e) {
             kept = false;
         }
@@ -265,29 +280,14 @@ public class SideCutJobPlugin extends Plugin {
         call.resolve(out);
     }
 
-    private boolean startService() {
-        try {
-            Context ctx = getContext();
-            Intent intent = new Intent(ctx, SideCutJobService.class);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ContextCompat.startForegroundService(ctx, intent);
-            } else {
-                ctx.startService(intent);
-            }
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
     @PluginMethod
     public void update(PluginCall call) {
         try {
             String title = call.getString("title");
             String sub = call.getString("sub");
             Integer pct = call.getInt("pct");
-            SideCutJobService.setText(title, sub);
-            SideCutJobService.refresh(getContext(), pct == null ? -1 : pct.intValue());
+            SideCutJobHold.setText(title, sub);
+            SideCutJobHold.refresh(getContext(), pct == null ? -1 : pct.intValue());
         } catch (Exception e) { }
         call.resolve();
     }
@@ -295,8 +295,8 @@ public class SideCutJobPlugin extends Plugin {
     @PluginMethod
     public void release(PluginCall call) {
         try {
-            started = false;
-            SideCutJobService.stop(getContext());
+            shown = false;
+            SideCutJobHold.stop(getContext());
         } catch (Exception e) { }
         call.resolve();
     }
@@ -307,16 +307,21 @@ WIDGET_LINE = '        this.initialPlugins.add(SideCutWidgetPlugin.class);'
 FOCUS_LINE = '        this.initialPlugins.add(SideCutAudioFocusPlugin.class);'
 JOB_LINE = '        this.initialPlugins.add(SideCutJobPlugin.class);'
 
+# WAKE_LOCK is the whole manifest cost of this plugin (90.3). Not FOREGROUND_SERVICE and
+# not FOREGROUND_SERVICE_DATA_SYNC: the hold is not a service any more, and the one
+# foreground service the app still has is the player's, declared by dev/native-play.py
+# with mediaPlayback - which is the only type Google Play is asked to declare now.
 PERMISSIONS = [
-    # A foreground service at all, and the type this one declares.
-    'android.permission.FOREGROUND_SERVICE',
-    'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
-    # The CPU must stay awake for the length of a run: this is what the lock needs.
     'android.permission.WAKE_LOCK',
 ]
 
-SERVICE_TAG = ('        <service android:name=".SideCutJobService" android:exported="false"'
-               ' android:foregroundServiceType="dataSync" />')
+# A tree built by the 90.2 generator carries this. It is removed on sight: the service
+# class is not written any more, and a declaration for it would keep the dataSync
+# permission (and its Play declaration) alive.
+STALE_SERVICE_MARKERS = [
+    'SideCutJobService',
+    'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+]
 
 changed = []
 
@@ -356,7 +361,7 @@ def patch_manifest():
     for perm in PERMISSIONS:
         # The Q U O T E D declaration, not the bare name: "...FOREGROUND_SERVICE" is a
         # substring of "...FOREGROUND_SERVICE_MEDIA_PLAYBACK", so a bare-name check said
-        # this permission was already there when only a different one was.
+        # a permission was already there when only a different one was.
         if 'android:name="%s"' % perm in src:
             print('already present: %s' % perm)
             continue
@@ -364,12 +369,17 @@ def patch_manifest():
         close = src.index('>', head) + 1
         src = src[:close] + '\n    <uses-permission android:name="%s" />' % perm + src[close:]
         added += 1
-    if 'SideCutJobService' in src:
-        print('already present: the SideCutJobService declaration')
-    else:
-        end = src.rindex('</application>')
-        src = src[:end] + SERVICE_TAG + '\n' + src[end:]
-        added += 1
+    # 90.3 - TAKE THE OLD SERVICE OUT OF A TREE THAT HAS ONE. Lines, not a regex: the
+    # declaration the 90.2 generator wrote is a single line, and removing a permission
+    # this file itself no longer adds is the migration for a tree built before it.
+    kept = []
+    for line in src.split('\n'):
+        if any(marker in line for marker in STALE_SERVICE_MARKERS):
+            print('removed: %s' % line.strip())
+            added += 1
+            continue
+        kept.append(line)
+    src = '\n'.join(kept)
     with open(MANIFEST, 'w') as f:
         f.write(src)
     changed.append('android/app/src/main/AndroidManifest.xml (%d change(s))' % added)
@@ -380,19 +390,27 @@ def main():
         if not os.path.exists(path):
             print('ERROR: missing %s — run this after `npx cap add android`' % path)
             sys.exit(1)
-    with open(os.path.join(JAVA_DIR, 'SideCutJobService.java'), 'w') as f:
-        f.write(SERVICE_JAVA)
-    changed.append('android/app/src/main/java/%s/SideCutJobService.java' % PKG_PATH)
+    with open(HOLD_FILE, 'w') as f:
+        f.write(HOLD_JAVA)
+    changed.append('android/app/src/main/java/%s/SideCutJobHold.java' % PKG_PATH)
+    # The service this plugin used to be. A new tree has never seen it; a tree that has
+    # is cleaned rather than left with a class nobody starts and a type nobody declares.
+    if os.path.exists(SERVICE_FILE):
+        os.remove(SERVICE_FILE)
+        changed.append('removed android/app/src/main/java/%s/SideCutJobService.java' % PKG_PATH)
     with open(os.path.join(JAVA_DIR, 'SideCutJobPlugin.java'), 'w') as f:
         f.write(PLUGIN_JAVA)
     changed.append('android/app/src/main/java/%s/SideCutJobPlugin.java' % PKG_PATH)
-    if 'SideCutJobService' not in SERVICE_JAVA or 'SideCutJobPlugin' not in PLUGIN_JAVA:
+    if 'SideCutJobHold' not in HOLD_JAVA or 'SideCutJobPlugin' not in PLUGIN_JAVA:
         sys.exit('FATAL: the generated Java does not declare what it says it does')
+    # The release this is: a hold with no foreground service in it at all.
+    if 'startForeground' in HOLD_JAVA or 'FOREGROUND_SERVICE_TYPE' in HOLD_JAVA:
+        sys.exit('FATAL: the hold still tries to become a foreground service')
     patch_main_activity()
     patch_manifest()
     for c in changed:
         print('wrote', c)
-    print('job plugin injected (%d file(s))' % len(changed))
+    print('job hold injected (%d file(s))' % len(changed))
 
 
 if __name__ == '__main__':

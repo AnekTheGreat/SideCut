@@ -147,16 +147,23 @@ console.log('\n2. A run still gets the service it needs');
 // =============================================================================
 console.log('\n3. The service only exists for a run');
 // =============================================================================
+// REPINNED IN 90.3, with a note at each place that moved. This section read the Java as
+// "a run starts a dataSync foreground service and a song does not" - which is exactly what
+// 90.2 shipped. 90.3 took the service out of the app (it was the second Google Play
+// declaration; the row is now posted with NotificationManager), so the same contract is
+// asserted one layer down: a song posts no row, a run posts one, and nothing in the hold
+// is a foreground service any more.
 {
   ok('the plugin reads the quiet flag', /boolean quiet = Boolean\.TRUE\.equals\(call\.getBoolean\("quiet", false\)\);/.test(joblock));
-  ok('and starts no service when it is set', /if \(!quiet && !started\) \{/.test(joblock));
-  ok('the lock is still taken either way', /SideCutJobService\.holdWake\(getContext\(\)\);/.test(joblock));
-  ok('a progress refresh cannot post from a stopped service',
-    /if \(!running\) \{ return; \}[\s\S]{0,200}nm\.notify\(NOTIFICATION_ID/.test(joblock));
-  ok('the run still gets a real dataSync foreground service',
-    /FOREGROUND_SERVICE_TYPE_DATA_SYNC/.test(joblock) && /startForeground\(NOTIFICATION_ID, n/.test(joblock));
+  ok('and posts no row when it is set', /if \(!quiet\) \{[\s\S]{0,240}SideCutJobHold\.post\(/.test(joblock));
+  ok('the lock is still taken either way', /SideCutJobHold\.holdWake\(getContext\(\)\);/.test(joblock));
+  ok('a progress refresh cannot post a row that is not up',
+    /void refresh\(Context ctx, int pct\) \{\n        if \(!posted\) \{ return; \}/.test(joblock));
+  // The old assertion here was "the run still gets a real dataSync foreground service".
+  ok('and the hold is not a foreground service at all',
+    !/startForeground\(/.test(joblock) && !/extends Service/.test(joblock) && !/ServiceInfo/.test(joblock));
   ok('release still stops it and gives the lock back',
-    /public void release\(PluginCall call\) \{[\s\S]{0,200}SideCutJobService\.stop\(getContext\(\)\);/.test(joblock));
+    /public void release\(PluginCall call\) \{[\s\S]{0,200}SideCutJobHold\.stop\(getContext\(\)\);/.test(joblock));
   ok('the progress notification is unchanged for a run', /setCategory\(NotificationCompat\.CATEGORY_PROGRESS\)/.test(joblock));
 }
 

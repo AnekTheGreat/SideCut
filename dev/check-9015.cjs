@@ -262,8 +262,16 @@ console.log('\n4. The page and the native half, read where they sit');
 // the order itself was relaxed - the stream is still asked first.
 ok('the key door asks the stream before the deck',
   /__scNativeKey = function\(cmd\)\{[\s\S]{0,1600}?scNativeKeyStream\(what\)\) return true;/.test(page));
+// 90.3.1 - REPINNED, one assertion only. scTransportKeyState() reads the sound ONCE into
+// `_keyPlaying` now and pushes that same answer to both sessions (the app's and the card's - see
+// check-904), instead of calling scKeySoundPlaying() inline for the app's session alone. The fact
+// this asserts is unchanged and is still what is asserted: the state comes from the sound, never
+// from the caller's `what`. So it reads the one `const _keyPlaying = scKeySoundPlaying();` and then
+// requires that local - not the caller's argument - to be what reaches window.SideCutKeys.
 ok('the state pushed is read from the sound, not forwarded from the caller',
-  /window\.SideCutKeys\.state\(scKeySoundPlaying\(\) \? 'playing' : 'paused'\)/.test(grab('scTransportKeyState')));
+  /const _keyPlaying = scKeySoundPlaying\(\);/.test(grab('scTransportKeyState'))
+  && /window\.SideCutKeys\.state\(_keyPlaying \? 'playing' : 'paused'\)/.test(grab('scTransportKeyState'))
+  && !/SideCutKeys\.state\(what/.test(grab('scTransportKeyState')));
 ok('the play press asks the film before it decides anything',
   /if\(what === 'play'\)\{[\s\S]{0,400}?__scVideoTransportPress\('play'\)/.test(grabAssign('window.__scNativeKey = function(cmd)')));
 ok('the resync is a pause door, not a second play',
