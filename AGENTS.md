@@ -1,5 +1,79 @@
 # SideCut — repository memory
 
+## 90.5 (December 5, 2026): the video tab can read the song's name, and its transport stays on
+the screen when there is no film
+
+**The owner's report**, over one screenshot of the Music video tab: a cover, the line "This song
+has no title to match a video against, so nothing is guessed", and "this mv isn't working at all
+even tho there's mvs for these songs ... where did the next button and stuff go and play pause shi
+like that". Two faults on one screen, and neither was in the search.
+
+**THE TAB WAS READING A FIELD THE LIBRARY DOES NOT KEEP.** `let allTracks = []; // { id, file,
+name, artist, url, duration }` is the declaration, and every song list in the page paints `t.name
+|| 'Untitled'`. `scVideoTrack()` built its track with `title: String(f.title || '')` - and a
+library row has no `title`, so every song saved on the phone arrived at `scVideoStart` with an
+empty name. 90.0.1's own rule ("a song with no name is not guessed at") then turned that into the
+cover and that line: the tab refused to search for songs that have videos. A song played from the
+source row carries `title`, which is exactly why the tab worked there and not here. The track now
+reads `title || name`, so the search runs for a library song and the header names it.
+
+**AND THE BAR LEFT THE GLASS WITH THE PICTURE.** `#scVideoStage.sc-vcover #scVideoCtl{
+display:none}` hid the transport the moment the cover went up, so a song with no film had no
+play/pause, no seek line and no clock at all - the tab was a cover and nothing else, which is the
+second half of the report. The cover no longer hides `#scVideoCtl`; it still hides the film, the
+big drawn play button, and the two controls that need a picture (HD+ and landscape), and the
+cover's own line is lifted clear of the bar.
+
+**AND OVER A COVER THE BAR DRIVES THE SONG.** The bar was built for a film, so a bar that
+merely reappeared would have described a paused `<video>` with no source: `scVideoBarState()` read
+only the element, `scVideoClock()` read only its `currentTime`, `scVideoSeekTo()` returned early
+without one, and the round button (`scVideoTap`) would have re-run the search instead of starting
+the song. New `scVideoSpan()` answers one question - what is the bar counting - from the film when
+there is one and from the song when the cover is the picture; the button, the clock, the fill, the
+thumb and the seek handle all read it, `scVideoTap` toggles the deck in cover mode instead of
+re-searching, and the tick calls the clock on the cover path too (`scVideoSync` used to return at
+`!v.src` and leave the bar at 0:00). With a film up, every one of those functions is the same
+function it was. `scVideoNoVideo` also stops and clears the element now: a cover used to leave the
+previous song's film loaded behind the art, and the tick would still try to start it.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-9050.cjs` passes **44 assertions, 0 failed**, the new gate (named 9050
+because `dev/check-904.cjs` is 90.3.1's gate and `dev/check-9040.cjs` is 90.4's). It cuts
+`scVideoTrack`, `scVideoSpan`, `scVideoBarState`, `scVideoClock`, `scVideoTap` and `scVideoSeekTo`
+out of the page by name and brace and runs them in a vm against a fake library row and a fake
+deck - it does not read the code and hope. A row shaped the way the library declares it (`id`,
+`file`, `name`, `artist`, `duration`, no `title`) is named from `name`; a row that does carry
+`title` still reads it first; a row with neither is still an empty name. A paused song under a
+cover reads as a play button and pressing it plays the song and never re-runs the search; a
+playing one reads as a pause and pressing it pauses; the clock reads `1:30 / 3:20` for a song at
+90 of 200 seconds with the fill and thumb at 45%; a seek moves the song and is clamped below its
+end; a song of unknown length reads `0:00 / 0:00`; and over a film the bar still describes the
+film. The cover's stylesheet is read where it sits: `#scVideoCtl` is absent from what `.sc-vcover`
+hides, `#scVideoBoost` and `#scVideoLand` are in it, the film and the big button are still hidden,
+the cover's line has its 74px lift, the bar still sits above the cover, and a cover stops and
+clears the film behind it. Release facts: all ten
+inline scripts parse, the page and the shell cache are `90.5`, one `90.5` entry sits above 90.4 with
+no word the Play channel filters, and both OTA bundles carry it. **The whole `dev/check-*.cjs`
+battery was run: 65 files fail, the identical set 90.4 recorded, every one of them a historical gate
+pinning its own old release** - `8526`/`8527` were re-run on unmodified `git archive HEAD` to
+confirm their one red line (85.6's) is theirs and not this release's. The video gates that are not
+historical all pass unchanged: 8530 **204**, 8531 **204**, 8532 **213**, 8533 **235**, 8534 **243**,
+857 **41**, 855 **46**, 859 **54**, 9040 **84**. Both OTA channels rebuilt to a fixed point and verify
+with `--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1408160 bytes**, `ota-play/update.zip` **1408176 bytes**. Page-only: no native change, so this
+arrives over the air and needs no new APK.
+
+Not checked, and this is the honest part: **no phone and no browser.** The functions are driven
+against fakes and the stylesheet is read - the bar was not seen on a screen, so its spacing over a
+cover is unverified, and nothing here proves the search now returns a video for any particular
+song (it proves the tab asks, which is the half that was broken). If a song with a video still
+shows the cover after this bundle, the next thing to read is the footer line - "Matched to this
+song" means the search ran and the ranking refused the results, and "No video of this song was
+found" means the same; "no title to match" would mean the name still is not reaching the tab.
+
 ## 90.4 (December 5, 2026): the press that undoes a pause has a door in the app to land on, because the platform was throwing it away
 
 **The owner's report**: "the unpause on headphones still doesn't work when my phone is off or on".

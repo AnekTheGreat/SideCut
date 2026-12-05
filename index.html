@@ -22121,8 +22121,14 @@ function startLyricsAutoScroll(keepPos, noReset) {
       'border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 44px rgba(0,0,0,.5);background:rgba(255,255,255,.05)}',
       '#scVideoCover img.none{width:min(46%,176px);opacity:.45}',
       '#scVideoCover span{font-size:10.5px;line-height:1.5;letter-spacing:.4px;color:#cfe6e1;opacity:.86;max-width:250px}',
-      '#scVideoStage.sc-vcover #scVideoEl,#scVideoStage.sc-vcover #scVideoCtl,',
-      '#scVideoStage.sc-vcover #scVideoSpin,#scVideoStage.sc-vcover #scVideoBig{display:none}',
+      // 90.5 - A SONG WITH NO FILM KEEPS ITS TRANSPORT. The bar used to leave the screen
+      // with the picture, so a song whose video was not found had no play/pause, no seek
+      // and no clock at all - the tab was a cover and nothing else. Only the film and the
+      // two buttons that need a picture (HD+, landscape) step aside now.
+      '#scVideoStage.sc-vcover #scVideoEl,#scVideoStage.sc-vcover #scVideoSpin,',
+      '#scVideoStage.sc-vcover #scVideoBig,#scVideoStage.sc-vcover #scVideoBoost,',
+      '#scVideoStage.sc-vcover #scVideoLand{display:none}',
+      '#scVideoStage.sc-vcover #scVideoCover .sv-cwrap{padding-bottom:74px}',
       // A size this phone has already refused has to look like it, or it reads as an
       // offer and the list is a list of sizes that do not work.
       '.sv-qr.off{opacity:.42}',
@@ -22459,6 +22465,13 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // NOTHING TO PLAY FOR THIS SONG. The cover, the song as the sound, and the tab
   // still following the queue - so the next song that has a video gets one.
   function scVideoNoVideo(t, line){
+    // A COVER IS NOT A HIDDEN FILM. A picture loaded for the song before this one was left
+    // running behind the art - out of sight, but the tick would still try to start it.
+    var pv = scVideoEl('scVideoEl');
+    if(pv){
+      try{ pv.pause(); }catch(_eCvPause){}
+      try{ pv.removeAttribute('src'); pv.load(); }catch(_eCvClear){}
+    }
     scVideoState.rungs = [];
     scVideoState.rung = null;
     scVideoState.cands = [];
@@ -22492,7 +22505,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   function scVideoBarState(){
     var v = scVideoEl('scVideoEl'), b = scVideoEl('scVideoPlay');
     if(!b) return;
-    var live = !!(v && v.src && !v.paused);
+    // WITH NO FILM THE SONG IS THE SOUND, so it is what the round button describes.
+    var live;
+    if(scVideoState.coverOn){
+      var ba = scVideoAudioEl();
+      live = !!(ba && !ba.paused);
+    } else live = !!(v && v.src && !v.paused);
     b.innerHTML = live ? SC_VICON_PAUSE : SC_VICON_PLAY;
     b.setAttribute('aria-label', live ? 'Pause' : 'Play');
     b.classList.toggle('paused', !live);
@@ -22501,11 +22519,25 @@ function startLyricsAutoScroll(keepPos, noReset) {
     n = Math.max(0, Math.floor(Number(n) || 0));
     return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2);
   }
+  // WHAT THE BAR IS COUNTING. With a film up it is the film's own second; with no film
+  // the cover is the picture and the song is the sound, so the bar counts the song.
+  function scVideoSpan(){
+    var v = scVideoEl('scVideoEl'), a = scVideoAudioEl();
+    var song = !!(scVideoState.coverOn && a);
+    var at = song ? (Number(a.currentTime) || 0) : (v ? (Number(v.currentTime) || 0) : 0);
+    var dur = 0;
+    if(song){
+      try{ dur = (isFinite(a.duration) && a.duration > 0) ? Number(a.duration) : 0; }catch(_eSpan){ dur = 0; }
+      if(!dur){ try{ dur = scVideoSongLen(); }catch(_eSpanLen){ dur = 0; } }
+    } else if(v && isFinite(v.duration) && v.duration > 0){
+      dur = Number(v.duration);
+    }
+    return { at: at, dur: dur, song: song };
+  }
   function scVideoClock(){
-    var v = scVideoEl('scVideoEl'), c = scVideoEl('scVideoClock'), f = scVideoEl('scVideoFill');
+    var c = scVideoEl('scVideoClock'), f = scVideoEl('scVideoFill');
     var th = scVideoEl('scVideoThumb');
-    var at = v ? (Number(v.currentTime) || 0) : 0;
-    var dur = (v && isFinite(v.duration) && v.duration > 0) ? v.duration : 0;
+    var sp = scVideoSpan(), at = sp.at, dur = sp.dur;
     var frac = (scVideoState.scrubbing && scVideoState.scrubFrac != null)
       ? scVideoState.scrubFrac
       : (dur ? Math.min(1, Math.max(0, at / dur)) : 0);
@@ -22586,6 +22618,17 @@ function startLyricsAutoScroll(keepPos, noReset) {
 
   function scVideoSeekTo(sec, fromScrub){
     var v = scVideoEl('scVideoEl');
+    // NO FILM, NO FRAME TO MOVE: the song's own second is what the handle drags.
+    var sp = scVideoSpan();
+    if(sp.song){
+      var sa = scVideoAudioEl();
+      if(!sa) return;
+      var sat = Math.max(0, Number(sec) || 0);
+      if(sp.dur) sat = Math.min(sat, Math.max(0, sp.dur - 0.3));
+      try{ sa.currentTime = sat; }catch(_eSongSeek){}
+      if(!fromScrub) scVideoClock();
+      return;
+    }
     if(!v || !v.src) return;
     var dur = (isFinite(v.duration) && v.duration > 0) ? v.duration : 0;
     var at = Math.max(0, Number(sec) || 0);
@@ -22622,8 +22665,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
       var fill = scVideoEl('scVideoFill'), th = scVideoEl('scVideoThumb');
       if(fill) fill.style.width = (f * 100) + '%';
       if(th) th.style.left = (f * 100) + '%';
-      var v = scVideoEl('scVideoEl');
-      var dur = (v && isFinite(v.duration) && v.duration > 0) ? v.duration : 0;
+      var dur = scVideoSpan().dur;
       scVideoClock();
       if(!dur){ scVideoState.scrubFrac = f; }
     }
@@ -22631,8 +22673,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
       var f = frac(ev);
       if(f == null) return;
       paint(f);
-      var v = scVideoEl('scVideoEl');
-      var dur = (v && isFinite(v.duration) && v.duration > 0) ? v.duration : 0;
+      var dur = scVideoSpan().dur;
       if(dur) scVideoSeekTo(f * dur, true);
     }
     pr.addEventListener('pointerdown', function(ev){
@@ -22717,7 +22758,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
           if(allTracks[i] && String(allTracks[i].id) === String(id)){
             var f = allTracks[i];
             var fArt = String(f.artUrl || f.art || f.cover || f.thumb || '') || domArt();
-            return { videoId: String(f.videoId || ''), title: String(f.title || ''), artist: String(f.artist || ''),
+            // 90.5 - A LIBRARY ROW IS NAMED `name`, NOT `title`. Reading only `title` here
+            // gave every song saved on the phone an empty name, and the tab refuses to
+            // search without one - so the cover and "no title to match" was the whole
+            // answer for songs that have videos.
+            return { videoId: String(f.videoId || ''), title: String(f.title || f.name || ''), artist: String(f.artist || ''),
                      album: String(f.album || ''), dur: Number(f.duration) || 0,
                      art: fArt, key: 'q:' + String(id) };
           }
@@ -24431,6 +24476,14 @@ function startLyricsAutoScroll(keepPos, noReset) {
 
   function scVideoTap(){
     var v = scVideoEl('scVideoEl');
+    // A SONG WITH NO FILM HAS NO PICTURE TO TOGGLE. In cover mode the round button is the
+    // deck's own play/pause, because the song is the thing that is playing.
+    if(scVideoState.coverOn){
+      var ca = scVideoAudioEl();
+      if(ca){ if(ca.paused) scVideoSong(true); else scVideoSong(false); }
+      scVideoBarState();
+      return;
+    }
     if(!v || !v.src){ if(scVideoState.open) scVideoStart(scVideoState.last || scVideoTrack()); return; }
     if(v.paused){
       scVideoState.blocked = false;
@@ -24546,7 +24599,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
     if(scVideoState.bg){ scVideoClock(); return; }
     scVideoFollow();
     var v = scVideoEl('scVideoEl');
-    if(!v || !v.src) return;
+    // A SONG WITH NO FILM STILL HAS A CLOCK. There is no picture to keep on a second, so
+    // the bar follows the song itself - without this the cover's bar would sit at 0:00.
+    if(!v || !v.src){ if(scVideoState.coverOn) scVideoClock(); return; }
     // 85.3.18 - A PAUSE IS NOT A STALL. Everything below exists to keep the picture and its
     // sound on one second, and two of those paths PLAY the film: the paired track's nudge,
     // and the song's own clock where the song is the soundtrack. A film the owner paused
@@ -26791,7 +26846,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.4';
+  const APP_VERSION = '90.5';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27596,6 +27651,19 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // press is handed to the session's media button receiver instead - and an app with no
   // receiver has the press thrown away. Nothing named one, so the pause landed and the
   // unpause did not. That half is native; this page only carries the version and the news.
+  // 90.5 - THE SONG THAT HAD NO NAME IN THE VIDEO TAB, AND THE BAR THAT LEFT WITH THE
+  // PICTURE. Two reports in one screenshot: "this mv isn't working at all even tho there's
+  // mvs for these songs" over a cover and "no title to match a video against", and "where
+  // did the next button and stuff go and play pause". The library names a row `name`; the
+  // video tab read `title` only, so every song saved on the phone looked nameless and was
+  // never searched for. And the transport was hidden by stylesheet the moment the cover
+  // took the screen, so a song with no film had no play/pause, seek or clock to press.
+    { version: '90.5', date: 'December 5, 2026', title: 'A song\u2019s name reaches the video tab again, and the transport stays on screen', items: [
+      'A music video was refusing songs that have one. A song saved on the phone is named in the library by one field and the video tab was reading a different one, so every such song looked nameless and was never searched for - it got a cover and the line "no title to match a video against". It reads the name the library actually keeps now, and the search runs.',
+      'Play, pause, the seek line and the clock stay on the music video screen when there is no video and the cover is the picture. There they drive the song itself, which is what is really sounding.',
+      'The rest of the bar is unchanged: NEXT comes back when a search finds more than one result, and the two buttons that need a picture - HD+ and landscape - still step aside when there is no picture.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
     { version: '90.4', date: 'December 5, 2026', title: 'The press that undoes a pause now has a door in the app to land on', items: [
       'Android hands a media button to the last app that played audio, and a paused player is no longer that app. From Android 8 on, the press goes to the app\u2019s media-button receiver instead - and an app with no receiver has the press thrown away. SideCut now has one, so a bud press after a pause reaches the app instead of the system bin.',
       'The session, that receiver and the window now read the press through one mapping, and the same key arriving twice inside a third of a second is obeyed once - a press delivered on two doors cannot pause and then play.',
