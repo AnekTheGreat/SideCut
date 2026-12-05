@@ -67,6 +67,16 @@ function tree(mainSource) {
   const java = path.join(dir, 'android', 'app', 'src', 'main', 'java', 'com', 'SideCut', 'myapp');
   fs.mkdirSync(java, { recursive: true });
   fs.writeFileSync(path.join(java, 'MainActivity.java'), mainSource);
+  // 90.4 - the tree now needs the manifest as well, because the media-button receiver is
+  // declared in it (that entry is what makes a paused session's press reachable at all).
+  // This is the shape `npx cap add android` plus patch-widget.py leaves on disk.
+  fs.writeFileSync(path.join(dir, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    + '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+    + '    <application android:label="@string/app_name">\n'
+    + '        <activity android:name=".MainActivity" android:exported="true" />\n'
+    + '    </application>\n'
+    + '</manifest>\n');
   return { dir, file: path.join(java, 'MainActivity.java'), keys: path.join(java, 'SideCutKeys.java') };
 }
 
@@ -177,9 +187,15 @@ console.log('\n4. The page half of this release is unchanged, and the release is
   ok('every inline script parses (' + scripts + ' scripts)', bad === 0, bad + ' failures');
   ok('the key door the page answers is still the one in the file',
     /window\.__scNativeKey = function\(cmd\)/.test(page) && /a press arrived \(/.test(page));
+  // 90.4 - repinned: the Java no longer spells `send("play")` at each key. One mapping
+  // (commandFor) names the commands and one acceptKey sends them, so the receiver, the
+  // callback and the window cannot disagree. The six names and the single sender are still
+  // both required, which is what this assertion was always about.
   ok('the door still names every command the Java sends',
-    /send\("play"\)/.test(keysJava) && /send\("pause"\)/.test(keysJava) && /send\("toggle"\)/.test(keysJava)
-    && /send\("next"\)/.test(keysJava) && /send\("prev"\)/.test(keysJava) && /send\("stop"\)/.test(keysJava));
+    /return "play";/.test(keysJava) && /return "pause";/.test(keysJava)
+    && /return "toggle";/.test(keysJava) && /return "next";/.test(keysJava)
+    && /return "prev";/.test(keysJava) && /return "stop";/.test(keysJava)
+    && /send\(commandFor\(code\)\);/.test(keysJava));
 }
 const ver = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
 ok('the page is 90.1.7 or newer (' + ver + ')', atLeast(ver, '90.1.7'));

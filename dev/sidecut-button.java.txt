@@ -1,0 +1,52 @@
+package __PKG__;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.view.KeyEvent;
+
+/**
+ * 90.4 - THE DOOR A PRESS IS HANDED TO WHEN THE SESSION IS NOT THE ONE ANDROID
+ * PICKED.
+ *
+ * From Android 8 on, a media button goes to the last app whose session played
+ * audio. If that session is no longer active - which is exactly what a paused
+ * player is - the system does not deliver the press to its callback: it hands it
+ * to the session's media button receiver, and "if the session does not have a
+ * media button receiver the system discards the media button event and nothing
+ * will happen" (developer.android.com/guide/topics/media-apps/mediabuttons).
+ *
+ * The app's session never had one, so the pause was delivered (the app was
+ * playing, so its session was the one) and the unpause was thrown away: the
+ * owner's "the unpause on headphones still doesn't work".
+ *
+ * This receiver is that door. It does not decide anything and it does not play
+ * anything: it reads the key out of the intent and hands it to the same
+ * SideCutKeys.acceptKey the session callback and the focused window use, so one
+ * press is one command however it arrived, and a press delivered here as well as
+ * to the callback is still one press (the de-dupe lives in acceptKey). An
+ * ordered broadcast is aborted once it has been obeyed, so a second player
+ * cannot act on the same press.
+ *
+ * 90.4 - page-side releases (90.1.5, 90.1.6, 90.3.1) could only change what the
+ * app does with a press that arrives. This is the half that makes it arrive.
+ *
+ * Declared in AndroidManifest.xml for android.intent.action.MEDIA_BUTTON by
+ * dev/native-keys.py, exported because the sender is the system.
+ */
+public final class SideCutButtons extends BroadcastReceiver {
+    @Override public void onReceive(Context context, Intent intent) {
+        try {
+            if (intent == null) return;
+            if (!Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction())) return;
+            Object extra = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+            if (!(extra instanceof KeyEvent)) return;
+            if (SideCutKeys.acceptKey((KeyEvent) extra)) {
+                try { if (isOrderedBroadcast()) abortBroadcast(); } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) {
+            // A broadcast receiver that throws takes the process down; a press is
+            // never worth that.
+        }
+    }
+}

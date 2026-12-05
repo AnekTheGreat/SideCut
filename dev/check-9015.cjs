@@ -280,14 +280,23 @@ ok('the pause press asks for sound through the one play door',
   /pause on a silent player, so it starts[\s\S]{0,200}?scTransportPlay\('the headphones'\)/.test(grabAssign('window.__scNativeKey = function(cmd)')));
 ok('the film\'s picture reports its own state (a video element, capture phase)',
   /tagName === 'AUDIO' \|\| t\.tagName === 'VIDEO'/.test(page) && /'pause', function\(\)\{[\s\S]{0,160}?\}, true\);/.test(page));
+// 90.4 - THE MAPPING MOVED, THE FACTS DID NOT. These two assertions used to read the
+// commands inline in the session callback (`send("stop")` in a case). 90.4 put the mapping
+// in one commandFor() and one acceptKey() so the media-button receiver and the focused
+// window cannot disagree with the callback, so the same five names are read where they now
+// live - and the one place that sends them, which is what makes the mapping reach the page.
+// Nothing was loosened: stop is still stop, and play, pause, toggle, next and prev are still
+// named by their own key codes.
 ok('the native session sends stop for a stop press',
-  /onStop\(\) \{ send\("stop"\); \}/.test(keysJava) && /KEYCODE_MEDIA_STOP:\s*\n\s*[\s\S]{0,900}?send\("stop"\);/.test(keysJava));
+  /onStop\(\) \{ send\("stop"\); \}/.test(keysJava) &&
+  /KEYCODE_MEDIA_STOP:\s*\n\s*return "stop";/.test(keysJava) &&
+  /send\(commandFor\(code\)\);/.test(keysJava));
 ok('and still names play, pause, next and previous by name',
-  /KEYCODE_MEDIA_PLAY_PAUSE:\s*\n\s*send\("toggle"\);/.test(keysJava) &&
-  /KEYCODE_MEDIA_PLAY:\s*\n\s*send\("play"\);/.test(keysJava) &&
-  /KEYCODE_MEDIA_PAUSE:\s*\n\s*send\("pause"\);/.test(keysJava) &&
-  /KEYCODE_MEDIA_NEXT:\s*\n\s*send\("next"\);/.test(keysJava) &&
-  /KEYCODE_MEDIA_PREVIOUS:\s*\n\s*send\("prev"\);/.test(keysJava));
+  /KEYCODE_MEDIA_PLAY_PAUSE:\s*\n\s*return "toggle";/.test(keysJava) &&
+  /KEYCODE_MEDIA_PLAY:\s*\n\s*return "play";/.test(keysJava) &&
+  /KEYCODE_MEDIA_PAUSE:\s*\n\s*return "pause";/.test(keysJava) &&
+  /KEYCODE_MEDIA_NEXT:\s*\n\s*return "next";/.test(keysJava) &&
+  /KEYCODE_MEDIA_PREVIOUS:\s*\n\s*return "prev";/.test(keysJava));
 
 // =============================================================================
 console.log('\n5. The release itself');

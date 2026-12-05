@@ -1,5 +1,109 @@
 # SideCut — repository memory
 
+## 90.4 (December 5, 2026): the press that undoes a pause has a door in the app to land on, because the platform was throwing it away
+
+**The owner's report**: "the unpause on headphones still doesn't work when my phone is off or on".
+Five releases before this one were aimed at the same button: 81.6, 83.0.3, 83.2.9, 83.3.0, 83.4.0,
+85.3.10, then 90.1.5 (a press names a state, and a press naming the state already true means the
+other one), 90.1.6 (re-arm, announce, heed a held press), 90.1.7 (nothing had ever called
+`SideCutKeys.attach`, so the app's own door did not exist on the phone), 90.3 (one foreground
+service, not two) and 90.3.1 (the card's own session had never been taught 90.1.5's rule, and only
+the app's session was ever told what was really sounding).
+
+**EVERY ONE OF THOSE IS ABOUT WHAT THE APP DOES WITH A PRESS. NONE CAN HELP IF THE PRESS NEVER
+ARRIVES.** Android's own media-button guide
+(developer.android.com/guide/topics/media-apps/mediabuttons) states the rule for API 26 and later:
+the system sends a media button to the last app whose session played audio, and "if the session is
+still active Android sends the event directly to it. Otherwise, if the session is not active and it
+has a media button receiver, Android sends the event to the receiver ... **If the session does not
+have a media button receiver the system discards the media button event and nothing will
+happen.**" A paused player is exactly the "not active" case - and `SideCutKeys` answered only
+through `MediaSession.Callback` and never called `setMediaButtonReceiver`. So the pause was
+delivered (the app was playing, so the system chose it) and the play was discarded before any of
+the four page-side releases could see it. That is the whole report, in one sentence the platform
+wrote down years ago.
+
+**THE MISSING DOOR, IN THREE HALVES.** New `dev/sidecut-button.java.txt`: `SideCutButtons extends
+BroadcastReceiver`, which reads `Intent.EXTRA_KEY_EVENT` out of an `android.intent.action.MEDIA_BUTTON`
+intent, hands it to `SideCutKeys.acceptKey`, aborts an ordered broadcast once it has been obeyed so
+a second player cannot act on the same press, plays nothing itself, and cannot take the process
+down. `dev/native-keys.py` now writes that class beside `SideCutKeys.java` and declares it in
+AndroidManifest.xml for `MEDIA_BUTTON` - inside `<application>`, exported because the sender is the
+system. `SideCutKeys.attach` names it with
+`setMediaButtonReceiver(PendingIntent.getBroadcast(...))` (`FLAG_IMMUTABLE` so another app cannot
+reuse the intent, `FLAG_UPDATE_CURRENT` so there is exactly one), inside the session creation and
+inside its own try/catch, so a refused receiver can never stop the session existing.
+
+**ONE PRESS, ONE MAPPING, THREE DOORS.** The receiver, the session callback and a new
+`MainActivity.dispatchKeyEvent` (a visible activity is the first place Android delivers a key to)
+all go through one `acceptKey(KeyEvent)`: HEADSETHOOK and PLAY_PAUSE are `toggle`, PLAY is `play`,
+PAUSE is `pause`, STOP is `stop` (the 90.1.5 rule, kept), NEXT is `next`, PREVIOUS is `prev` - the
+same commands the page's `window.__scNativeKey` has answered all along. A key-up is swallowed and a
+held key is not a new press. And the same key arriving twice inside 300 ms is obeyed **once**: a
+press delivered on two of those doors (the receiver and the callback are both plausible on one
+tap) would otherwise toggle twice - pause and then play - which looks exactly like the dead button
+this release is about. The window catcher only answers in the real `MainActivity`
+(`getClass() == MainActivity.class`), so the hidden widget player cannot steal a press, and a
+non-media key falls straight through to `super.dispatchKeyEvent`, so volume and back are never
+eaten.
+
+**AND THE PAGE KEEPS ITS SIDE, UNTOUCHED.** `window.__scNativeKey` is the code 90.1.5-90.3.1
+built; nothing in it changed here. The commands this release sends are the six it already answers,
+including `stop`, so an older page and this APK still agree. This is a **native** release: the page
+can be delivered over the air, but the door that catches the press arrives with the Android build,
+and nothing here claims an over-the-air bundle alone fixes it.
+
+**WHY 90.4 AND NOT 90.1.** An earlier attempt at this fix was written against 90.0 and numbered
+90.1 locally. Before it was pushed, another line of work had already published 90.1 through 90.3.1
+to `main` - differently numbered work at the same number. Under the rule at the top of this file,
+rewriting a shipped release's number would make two builds claim one version, so the unpublished
+work is rolled into the next legal number instead: it is **90.4**, and the local 90.1 commit was
+never pushed.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-9040.cjs` passes **84 assertions, 0 failed** (named 9040 because
+`dev/check-904.cjs` is 90.3.1's gate). The Java templates are read where they sit: the session sets
+a media button receiver for `MEDIA_BUTTON` aimed at `SideCutButtons`, immutable and update-current,
+inside the session creation and inside its own try/catch; the session is still kept active and still
+declares play, pause, play/pause, stop, next and previous; `acceptKey` is one function, maps all
+seven key codes to the six commands the page answers (stop included), leaves a non-media key alone,
+swallows key-up, ignores a repeat and de-dupes within 300 ms **before** the command is sent; the
+callback, the receiver and the window catcher all call it; the press still lands on
+`window.__scNativeKey` on the UI thread and still reports its state back through the same bridge.
+The receiver answers only a `MEDIA_BUTTON` intent, reads the key, aborts an ordered broadcast once
+obeyed, plays no audio and cannot crash the process.
+
+`dev/native-keys.py` is then **run** - not read - against a fake project: it writes both classes
+with the package substituted, exactly two `attach` calls (onCreate and onResume), one `onCreate`,
+one `onResume`, one `dispatchKeyEvent` and one exported receiver with the `MEDIA_BUTTON` filter
+inside `<application>`, and the rest of the manifest survives; a second run says "nothing to
+change" and changes not one byte; a project with no MainActivity is refused by name before anything
+is written; all three Java files are brace-balanced. The page's key door is read where it sits and
+still answers play, pause, next, prev, stop and toggle, still goes through `scTransportPlay` /
+`scTransportPause`, still rewinds on a stop, and still pushes the sound's real state to the
+sessions. Release facts: 10 inline scripts parse, the page and the shell cache are `90.4`, one
+`90.4` entry sits above 90.3.1 with no word the Play channel filters, the version is two numbers
+with no third, and both OTA bundles carry it. **The whole `dev/check-*.cjs` battery was run on this
+tree and on unmodified `git archive HEAD`: the failing set is identical, every one of them a
+historical gate pinning its own old version.** Both OTA channels rebuilt to a fixed point
+(`1406609 -> 1406816 -> 1406816`) and verify with `--check`.
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1406816 bytes**, `ota-play/update.zip` **1406829 bytes**. Native change: this one is an APK, not a
+page - the page half only carries the new version and its notes.
+
+Not checked, and this is the honest part: **no phone, no earbuds, no Bluetooth stack and no Android
+build.** There is no JDK or Gradle in this sandbox, so what is proven is what the patch writes into
+a project and what the templates say - not that `:app:compileReleaseJavaWithJavac` accepts them, and
+certainly not that a particular Nothing OS build hands a paused session's press to a manifest
+receiver. That routing is the platform's documented behaviour, not something this sandbox can
+watch. The first place to look if the unpause still does nothing is the stop log (five taps on the
+version label): `a press arrived (play)` means the press reached the app and the page failed to
+start the sound, which is a page problem to chase next; no press line at all means it is still not
+arriving, and the thing to check is whether the installed APK actually contains
+`SideCutButtons` - that half cannot arrive over the air.
+
 ## 90.3.1 (December 4, 2026 · 3:40 PM EDT): the headphones' unpause, from the door it actually lands on
 
 **The report**: "THE STUPID UNPAUSE ON HEADPHONES IS STILL NOT WORKING THIS CANNOT BE THAT HARD".
