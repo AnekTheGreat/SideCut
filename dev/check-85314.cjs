@@ -74,6 +74,10 @@ const rankSrc = [
   grab('scVideoTitleWords'), grab('scVideoAllWords'), grab('scVideoHasWords'),
   grab('scVideoSegments'), grab('scVideoRunAt'), grab('scVideoExtraOk'),
   grab('scVideoSegmentScore'), grab('scVideoNameReadings'), grab('scVideoRawKey'),
+  // 90.6 - the matcher reads the song's own name as its pieces too; these are the helpers
+  // that do it, and the sandbox needs them or the matcher throws. Nothing here is repinned.
+  grab('scVideoOwnParts'), grab('scVideoPartNamed'), grab('scVideoEveryPartNamed'),
+  grab('scVideoEveryPartRaw'),
   grab('scVideoTitleMatch'), grab('scVideoTitleNames'), grab('scVideoRank')
 ].join('\n');
 

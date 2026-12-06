@@ -23189,6 +23189,65 @@ function startLyricsAutoScroll(keepPos, noReset) {
       .replace(/[([][^)\]]*[)\]]/g, ' ')
       .replace(/\s+/g, '').trim();
   }
+  // ─── 90.6 - A SONG WHOSE NAME IS A WHOLE VIDEO TITLE ────────────────────────
+  // A row saved from YouTube keeps the video's own title as its name, and the tab then
+  // compared that title against the segments of the same video's title and asked for the
+  // entire thing inside ONE segment: "LOCKET (OFFICIAL VIDEO) BK DHALIWAL | JASMEEN
+  // AKHTAR | ARSH HEER | Latest Punjabi Songs 2026" is eleven words, no segment of it is
+  // eleven words long, so the score was 0 and the song's own video was "a different
+  // song" - the cover and the song's audio were the whole tab. A library row that names
+  // its artist in the title ("Locket - BK Dhaliwal") lost the same way.
+  //
+  // SO THE SONG'S NAME IS READ THE WAY A CANDIDATE'S IS: as segments. It is this song
+  // when EVERY segment of the song's own title appears in the candidate - the name, the
+  // credits and the label all of them. That is stricter than matching one segment, not
+  // looser: a title that shares only a word still has the rest of its name missing, which
+  // is 90.0.1's rule, and a different song by the same artist still fails because its own
+  // name is not in this song's title.
+  function scVideoOwnParts(songTitle){
+    var segs = scVideoSegments(songTitle);
+    var out = [];
+    for(var i = 0; i < segs.length; i++){
+      var w = scVideoTitleWords(segs[i]);
+      if(w.length) out.push(w);
+    }
+    return out;
+  }
+  function scVideoPartNamed(parts, words){
+    for(var i = 0; i < parts.length; i++){
+      if(scVideoHasWords(scVideoTitleWords(parts[i]), words)) return true;
+    }
+    return false;
+  }
+  // 2 when the song's own title is a title like the candidate's and every part of it is in
+  // the candidate; 0 when the reading does not apply (one part, or a part missing).
+  function scVideoEveryPartNamed(parts, songTitle){
+    var own = scVideoOwnParts(songTitle);
+    if(own.length < 2) return 0;
+    for(var i = 0; i < own.length; i++){
+      if(!scVideoPartNamed(parts, own[i])) return 0;
+    }
+    return 2;
+  }
+  // The same reading for a title the word reader cannot split (a name in Gurmukhi, Arabic
+  // or Hangul): every part of the song's title has to be a part of the candidate.
+  function scVideoEveryPartRaw(parts, songTitle){
+    var segs = scVideoSegments(songTitle);
+    var own = [];
+    for(var i = 0; i < segs.length; i++){
+      var k = scVideoRawKey(segs[i]);
+      if(k) own.push(k);
+    }
+    if(own.length < 2) return 0;
+    for(var o = 0; o < own.length; o++){
+      var hit = false;
+      for(var p = 0; p < parts.length; p++){
+        if(scVideoRawKey(parts[p]) === own[o]){ hit = true; break; }
+      }
+      if(!hit) return 0;
+    }
+    return 2;
+  }
   function scVideoTitleMatch(candTitle, songTitle, artist){
     var readings = scVideoNameReadings(songTitle, artist);
     var parts = scVideoSegments(candTitle);
@@ -23202,6 +23261,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
         if(rawHave === rawWant){ rawBest = 2; break; }
         if(rawHave.indexOf(rawWant) !== -1 && !rawBest) rawBest = 1;
       }
+      if(rawBest < 2) rawBest = Math.max(rawBest, scVideoEveryPartRaw(parts, songTitle));
       return rawBest;
     }
     var best = 0;
@@ -23212,6 +23272,8 @@ function startLyricsAutoScroll(keepPos, noReset) {
         if(sc > best) best = sc;
       }
     }
+    // 90.6 - and the same title read as its own segments (see scVideoOwnParts).
+    if(best < 2) best = Math.max(best, scVideoEveryPartNamed(parts, songTitle));
     return best;
   }
   function scVideoTitleNames(candTitle, songTitle, artist){
@@ -26846,7 +26908,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.5';
+  const APP_VERSION = '90.6';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27658,6 +27720,19 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video tab read `title` only, so every song saved on the phone looked nameless and was
   // never searched for. And the transport was hidden by stylesheet the moment the cover
   // took the screen, so a song with no film had no play/pause, seek or clock to press.
+  // 90.6 - THE SONG ITS NAME WAS TOO LONG FOR. "It's not playing the mv, the actual video,
+  // it's only playing the audio." A row saved from YouTube keeps the video's whole title as
+  // its name, and the tab then asked for that entire eleven-word title inside ONE piece of
+  // the same video's title: no piece is that long, the score was 0, and the song's own
+  // video was judged to be a different song - so the cover and the song's audio were the
+  // whole tab. The song's name is read as its own pieces now, and it is this song when the
+  // candidate names every one of them.
+    { version: '90.6', date: 'December 6, 2026', title: 'A song saved from YouTube is recognised as its own music video', items: [
+      'The music video tab was refusing songs that have one, and playing only their audio. A song saved from YouTube keeps the video\u2019s whole title as its name, and the tab compared that name with the pieces of the same video\u2019s title while asking for all of it inside one piece - so the song\u2019s own video was judged to be a different song, and the tab fell back to a cover with the song playing under it.',
+      'The song\u2019s own name is read the way a video\u2019s title is read now: as its pieces. When the video names every piece of the song\u2019s title, it is this song - which is also what a row that carries its artist in the name needed, like "Locket - BK Dhaliwal".',
+      'It is stricter, not looser: a different song by the same artist is still refused, because its own name is not one of this song\u2019s pieces.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
     { version: '90.5', date: 'December 5, 2026', title: 'A song\u2019s name reaches the video tab again, and the transport stays on screen', items: [
       'A music video was refusing songs that have one. A song saved on the phone is named in the library by one field and the video tab was reading a different one, so every such song looked nameless and was never searched for - it got a cover and the line "no title to match a video against". It reads the name the library actually keeps now, and the search runs.',
       'Play, pause, the seek line and the clock stay on the music video screen when there is no video and the cover is the picture. There they drive the song itself, which is what is really sounding.',

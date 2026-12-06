@@ -204,6 +204,11 @@ console.log('\n4. A title that contains the song is not the song');
     grab('scVideoTitleWords'), grab('scVideoAllWords'), grab('scVideoHasWords'),
     grab('scVideoSegments'), grab('scVideoRunAt'), grab('scVideoExtraOk'),
     grab('scVideoSegmentScore'), grab('scVideoNameReadings'), grab('scVideoRawKey'),
+    // 90.6 - the matcher reads the song's own name as its pieces too, so the helpers that
+    // do that have to be in this sandbox or the matcher throws. The assertions below are
+    // untouched: a song's single-piece name is scored by the rule this gate was written for.
+    grab('scVideoOwnParts'), grab('scVideoPartNamed'), grab('scVideoEveryPartNamed'),
+    grab('scVideoEveryPartRaw'),
     grab('scVideoTitleMatch'), grab('scVideoTitleNames'), grab('scVideoRank')
   ].join('\n'), ctx);
   const match = ctx.scVideoTitleMatch;

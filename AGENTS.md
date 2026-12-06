@@ -1,5 +1,92 @@
 # SideCut — repository memory
 
+## 90.6 (December 6, 2026): a song saved from YouTube is recognised as its own music video
+
+**The owner's report**: "it's not playing the mv the actual video it's only playing the audio".
+No screenshot this time, and no cover line quoted - so the first thing to say is what was
+ruled out. 90.5 made the library's `name` reach the tab, so the search ran: the tab had a name,
+found the video, and then **refused it by title**. What was left on the screen was the cover
+itself or a stage with nothing in it, and the sound was the song - the report in one line.
+
+**ONE RULE, WITH THE WHOLE TITLE IN IT.** `scVideoTitleMatch(candTitle, songTitle)` reads the
+candidate's title as pieces - ` - `, ` | `, ` : `, ` / `, brackets removed - and asks whether
+one of those pieces IS the song's name. The candidate is read that way; the **song's own name
+was taken whole**. A row saved in this app from YouTube keeps the video's whole title as its
+name (`scVideoTrack`'s `title || name`, and a saved row's `name` is the YouTube title), so the
+tab was asking for
+`LOCKET (OFFICIAL VIDEO) BK DHALIWAL | JASMEEN AKHTAR | ARSH HEER | Latest Punjabi Songs 2026`
+- eleven words - inside ONE piece of that same video's title. No piece is eleven words long,
+so every piece scored 0, `scVideoRank` dropped every result as `wrong`, `scVideoSearch`
+answered with nothing, `scVideoNoVideo` put the cover up and the song's own audio was the whole
+tab. The identical rule refused a row that carries its artist in the name (`Locket - BK
+Dhaliwal`): two pieces, neither of which is the whole name.
+
+**MEASURED AGAINST THE LIVE ANSWERS, NOT REMEMBERED.** The search endpoint answers from this
+sandbox (the player call does not - it comes back `LOGIN_REQUIRED`, "Sign in to confirm you're
+not a bot" - so the stream half could not be re-run here and did not need to be). The tab's own
+functions were cut out of the page and driven with the real results: a row named by the whole
+`LOCKET ...` title matched its own top result **0**, and the same track with the plain name
+`Locket` matched **2**. The neighbours were already right: `Kabootri` kept its three uploads
+and refused Locket's, Unforgettable's and Gambler's.
+
+**THE SONG'S NAME IS READ THE WAY A CANDIDATE'S IS NOW: as its own pieces.** New
+`scVideoOwnParts` splits the song's title with `scVideoSegments` (brackets off, `|` and `-`
+and `:` and `/` apart) and keeps the pieces that have words; `scVideoEveryPartNamed` answers 2
+when the candidate names **every** one of them, `scVideoPartNamed` being `scVideoHasWords`
+against a piece of the candidate. It is added to the best score the old reading produced, only
+when that was under 2, and the raw reader (a name in Gurmukhi, Arabic or Hangul, which
+`scVideoTitleWords` cannot split) gets the same rule in `scVideoEveryPartRaw`. It is STRICTER
+than a one-piece match, not looser: a title that shares only a word still has the rest of its
+name missing, so 90.0.1's rule is untouched - "Love" is still not "Love Story", "Stay" is
+still not "Stay With Me", and another song by the same artist still fails because its own name
+is not one of this song's pieces. A one-piece name (`Locket`, `Kabootri`, `295`) does not get
+the reading at all and behaves exactly as it did.
+
+**AND THE SECOND GATE AGREES FOR FREE.** `scVideoLoad` refuses an upload whose player title is
+not this song, through the same `scVideoTitleMatch`; that gate would have refused the same
+video for the same reason, and now passes for the same reason.
+
+### What was checked, and what was not
+
+Checked: `node dev/check-9060.cjs` passes **41 assertions, 0 failed** (named 9060 because
+`dev/check-9050.cjs` is 90.5's gate). It cuts `scVideoTitleMatch` and everything under it out
+of the page by name and brace and runs them in a vm against the captured live answers - the
+top of each of those searches with the length and channel YouTube gave: a whole-video-title row
+names its own film (2, was 0); an artist-in-the-name row does too, in either order; the plain
+one-piece name is unchanged; the album-credit bracket does not have to be in the answer; and
+the refusals still hold (another song's whole title, the label both uploads share, an artist's
+name alone, "Love Story", "Stay With Me", "Locket 2", a sped-up cut, and a whole title in
+Gurmukhi against another song in Gurmukhi). `scVideoRank` is then driven with those same
+answers: the full-title row keeps **exactly** its own upload, the artist-in-the-name row keeps
+the same one, the plain name keeps it as before, Kabootri keeps its three and none of the
+stranger's, and a song whose film is not in the answer still lands on the cover rather than on
+a stranger. The page is read where the two doors use the matcher (`scVideoLoad`'s player-title
+check) and for the no-name guard still standing. Release facts: all ten inline scripts parse,
+the page and the shell cache are `90.6`, one `90.6` entry sits above 90.5 with no word the Play
+channel filters, and both OTA bundles carry it. The neighbouring gates still pass unchanged:
+9050 **44**, 9040 **84**, 8530 **204**, 8531 **204**, 8532 **213**, 8533 **235**, 8534 **243**,
+857 **41**, 855 **46**, 859 **54**. Two historical gates cut the matcher into a sandbox of
+their own (`9001`, and `85314`'s `rankSrc`), so they now also cut the four helpers 90.6 added -
+with a note in each file and not one assertion repinned - and pass **75** and **38**. The whole
+`dev/check-*.cjs` battery was run here and on unmodified `git archive HEAD`: **the failing set
+is identical, 65 files, every one of them a historical gate pinning its own old release.**
+(`dev/check-8535.cjs` still fails its own two pinned 85.3.5 facts, exactly as it has since
+85.3.6 - it is one of those.)
+
+Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
+**1409543 bytes**, `ota-play/update.zip` **1409558 bytes**. Page-only: no native change, so this
+arrives over the air and needs no new APK.
+
+Not checked, and this is the honest part: **no phone and no browser, and no player call from
+here** (that endpoint answers `LOGIN_REQUIRED` to this sandbox - the search endpoint does not,
+which is why the title half could be measured and the stream half could not). What is proven is
+that the two titles now agree and that the rank keeps the right film from the real answers; it
+is not proven that this particular phone's library row is named by a whole video title. If a
+song still shows no picture after this bundle, the footer line is the thing to read: "Matched to
+this song" or "No video of this song was found" means the title half is now doing its job and
+the failure is downstream (the player answer, the stream, the size), while "no title to match"
+would mean the name is still not reaching the tab.
+
 ## 90.5 (December 5, 2026): the video tab can read the song's name, and its transport stays on
 the screen when there is no film
 
