@@ -70,6 +70,11 @@ function declBlock(name) {
 }
 const rankSrc = [
   constLine('SC_VQ_FULL_SHARE'),
+  // 90.8 - the rank reads the channel and the whole-film share now, so the sandbox gets
+  // them or the shipped rank throws. No assertion in this file is repinned.
+  constLine('SC_VQ_WHOLE_SHARE'), constLine('SC_VIDEO_OTHER_CUT'),
+  grab('scVideoCreditNames'), grab('scVideoChannelWords'),
+  grab('scVideoChannelOfficial'), grab('scVideoOtherCut'),
   declBlock('SC_VIDEO_CREDIT_WORDS'), declBlock('SC_VIDEO_CREDIT_MARKERS'),
   grab('scVideoTitleWords'), grab('scVideoAllWords'), grab('scVideoHasWords'),
   grab('scVideoSegments'), grab('scVideoRunAt'), grab('scVideoExtraOk'),

@@ -21770,6 +21770,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
   var SC_VQ_VOICE_GRACE = 1.2;             // how far the sound may run ahead of a picture that is waiting for bytes
   var SC_VQ_RATE_STEPS = 4;                // how many sizes the rate may give up for one film
   var SC_VQ_FULL_SHARE = 0.5;              // a clip shorter than half the song is a teaser, not its video
+  // 90.8 - A MUSIC VIDEO IS THE WHOLE SONG. An upload that stops well before the song does
+  // is an edit of it, and it is only played when the search has nothing whole to offer.
+  var SC_VQ_WHOLE_SHARE = 0.85;
   var SC_VQ_STREAM_MAX_AHEAD = 16 * 1048576; // the app's own buffer is a window, not a copy of a 4K film
   var SC_VFX_EDGE_H = 720;                 // at or above this height the frame already has its edges
   var SC_VFX_KEY = 'scVideoUpscale';       // HD+ is remembered, and is on unless said otherwise
@@ -22278,7 +22281,8 @@ function startLyricsAutoScroll(keepPos, noReset) {
             '<div id="scVideoFill"></div><div id="scVideoThumb"></div></div>' +
           '<span id="scVideoClock">0:00 / 0:00</span>' +
           '<button type="button" id="scVideoBoost" class="sv-mini" title="Upscale and sharpen the picture" aria-label="Upscaler" aria-pressed="false">HD+</button>' +
-          '<button type="button" id="scVideoNext" class="sv-mini" title="Try the next search result" style="display:none;">NEXT</button>' +
+          '<button type="button" id="scVideoOther" class="sv-mini" title="Another upload of this song" aria-label="Another upload of this song" style="display:none;">OTHER</button>' +
+          '<button type="button" id="scVideoNext" class="sv-mini" title="Next song" aria-label="Next song">NEXT</button>' +
           '<button type="button" id="scVideoLand" class="sv-mini sv-icon" title="Landscape" aria-label="Landscape">' + SC_VICON_LAND + '</button>' +
         '</div>' +
       '</div>' +
@@ -22295,7 +22299,10 @@ function startLyricsAutoScroll(keepPos, noReset) {
     // The arrow is the same way out as the cross, in the corner a thumb reaches.
     var bk = scVideoEl('scVideoBack');
     if(bk) bk.addEventListener('click', function(e){ e.stopPropagation(); scVideoClose(); });
-    var n = scVideoEl('scVideoNext'); if(n) n.addEventListener('click', function(e){ e.stopPropagation(); scVideoNext(); });
+    // 90.8 - NEXT STEPS THE QUEUE. The next song is what a press asks for, and the tab's
+    // own follow loads its film; walking the other uploads of this song is OTHER's job.
+    var n = scVideoEl('scVideoNext'); if(n) n.addEventListener('click', function(e){ e.stopPropagation(); scVideoNextSong(); });
+    var ot = scVideoEl('scVideoOther'); if(ot) ot.addEventListener('click', function(e){ e.stopPropagation(); scVideoNext(); });
     var l = scVideoEl('scVideoLand'); if(l) l.addEventListener('click', function(e){ e.stopPropagation(); scVideoLandscape(); });
     var bx = scVideoEl('scVideoBoost'); if(bx) bx.addEventListener('click', function(e){ e.stopPropagation(); scVideoFxToggle(); });
     var p = scVideoEl('scVideoPlay'); if(p) p.addEventListener('click', function(e){ e.stopPropagation(); scVideoTap(); });
@@ -22496,7 +22503,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
     scVideoTitle((t && t.title) || 'Music video', (t && t.artist) || '');
     scVideoChip('');
     scVideoFoot('The song plays on - there is nothing to show for it.');
-    var nx = scVideoEl('scVideoNext'); if(nx) nx.style.display = 'none';
+    // 90.8 - NEXT IS THE NEXT SONG, so it stays on the bar over a cover: a song with no
+    // film is exactly when stepping to the next one is worth a press. The button that
+    // walks another upload of THIS song is the one that steps aside.
+    var nx = scVideoEl('scVideoNext'); if(nx) nx.style.display = '';
+    var ot = scVideoEl('scVideoOther'); if(ot) ot.style.display = 'none';
     // 90.7 - THE TAB FOLLOWS THE SONG; IT DOES NOT START IT.
     // A song with no film used to start the deck here, so merely opening the music
     // video tab began playback (and, from the clip road, the song was supposed to
@@ -23072,6 +23083,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
         var rungs = scVideoLadder(muxed, adaptive, snd);
         if(!rungs.length) return null;
         return { title: title, rungs: rungs, snd: snd,
+                 author: String((details && details.author) || ''),
                  length: Number(details && details.lengthSeconds) || 0 };
       }
       var own = assemble();
@@ -23297,6 +23309,53 @@ function startLyricsAutoScroll(keepPos, noReset) {
     return scVideoTitleMatch(candTitle, songTitle, artist) > 0;
   }
 
+  // ─── 90.8 - THE FILM THE CREATOR MADE, NOT A RE-EDIT OF IT ─────────────────
+  // The report: "next mv ... should be full length and official by the actual creator not
+  // by some random rip off". Three readings of one candidate, and none of them is a guess
+  // about a channel's reputation:
+  //   · the creator's own door - a credited artist's channel, the label's auto channel
+  //     ("Artist - Topic"), a VEVO channel, or one that says it is official;
+  //   · a different recording wearing this song's title - a sped-up, slowed, 8D, remix,
+  //     cover, karaoke or instrumental upload is not this song's video, whoever posted it;
+  //   · and the length - the whole song, not an edit of it (SC_VQ_WHOLE_SHARE).
+  // A channel this song has nothing to do with is not thrown out on its name alone (a
+  // label's upload lives on the label's channel); it is ranked under the artist's own.
+  function scVideoCreditNames(artist){
+    var out = [];
+    var bits = String(artist || '').toLowerCase()
+      .split(/\s*(?:,|;|\/|&|\bfeat\.?\b|\bft\.?\b|\bwith\b|\bx\b|\u00b7)\s*/);
+    for(var i = 0; i < bits.length; i++){
+      var n = String(bits[i] || '').replace(/\b(official|music|the)\b/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if(n.length > 1) out.push(n);
+    }
+    return out;
+  }
+  function scVideoChannelWords(owner){
+    return String(owner || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  // IS THIS THE CREATOR'S OWN DOOR? A credited artist's channel (any one of the credits),
+  // the label's auto channel, a VEVO channel, or one that calls itself official.
+  function scVideoChannelOfficial(owner, artist){
+    var own = scVideoChannelWords(owner);
+    if(!own) return false;
+    if(/- topic$/.test(own) || /vevo$/.test(own) || /\bofficial\b/.test(own)) return true;
+    var have = own.split(' ');
+    var names = scVideoCreditNames(artist);
+    for(var i = 0; i < names.length; i++){
+      var want = names[i].split(' ');
+      if(want.length && scVideoHasWords(have, want)) return true;
+    }
+    return false;
+  }
+  // A DIFFERENT RECORDING WEARING THIS SONG'S TITLE. Deliberately NOT a list of "lyrics" or
+  // "visualizer": those are the formats an act's own upload uses ("LYRICAL VIDEO" is how a
+  // Punjabi label names its official film), and refusing them would refuse the creator.
+  var SC_VIDEO_OTHER_CUT = /\bslowed\b|\bsped\s*up\b|\bspeed\s*up\b|\bnightcore\b|\b8d\b|\bbass\s*boost|\breverb\b|\bmashup\b|\blo-?fi\b|\bremix\b|karaoke|\binstrumental\b|\breaction\b|fan\s*made|re-?upload|\bleak\b|whatsapp|\bstatus\b|\bcover\b|\bduet\b|sing ?-? ?along|\bextended\b|\bloop\b/i;
+  function scVideoOtherCut(owner, title){
+    return SC_VIDEO_OTHER_CUT.test(String(owner || '') + ' ' + String(title || ''));
+  }
+
   // A file has no video id, so the host is asked, and what comes back is put in
   // the order the SONG agrees with: the title has to name this track, the length
   // has to be this recording's, credit comes third, and anything that advertises
@@ -23333,10 +23392,20 @@ function startLyricsAutoScroll(keepPos, noReset) {
       var owner = String(c.owner || '').toLowerCase();
       if(artist && owner && owner.indexOf(artist) !== -1) s += 9;
       if(/\btopic\b|\bvevo\b/.test(owner)) s += 5;
+      // 90.8 - THE CREATOR'S OWN UPLOAD, AND THE WHOLE FILM. The official door is the
+      // strongest single fact a candidate can carry, and a channel this song has nothing
+      // to do with loses the tie to it.
+      var chan = scVideoChannelOfficial(c.owner, (t && t.artist) || '');
+      var cut = scVideoOtherCut(c.owner, c.title);
+      if(chan) s += 18;
+      else if(!cut) s -= 6;
+      var whole = !!(songDur > 0 && dur > 0 && dur >= songDur * SC_VQ_WHOLE_SHARE);
+      if(whole) s += 8;
       // THE ALBUM THE SONG IS IN. The record's own cut is the one asked for, and naming
       // it beats a same-titled single, a radio edit or another record's upload.
       if(albumWords.length && scVideoHasWords(scVideoAllWords(c.title), albumWords)) s += 6;
-      return { c: c, s: s, i: i, dur: dur, wrong: wrong, clip: clip,
+      return { c: c, s: s, i: i, dur: dur, wrong: wrong, clip: clip, whole: whole,
+               rip: !!(cut && !chan),
                far: !!(songDur > 0 && dur > 0 && diff > Math.max(25, songDur * 0.12)) };
     });
     rows.sort(function(x, y){ return (y.s - x.s) || (x.i - y.i); });
@@ -23347,9 +23416,17 @@ function startLyricsAutoScroll(keepPos, noReset) {
     // 90.0.1 - and a song with no name has no results at all: "nothing to check the title
     // against, so the ask stands" is how a file with no title tag played someone else's film.
     var namedRows = rows.filter(function(r){ return !r.wrong; });
-    var fullRows = namedRows.filter(function(r){ return !r.clip; });
-    var kept = fullRows.filter(function(r){ return !r.far; });
-    var use = kept.length ? kept : fullRows;
+    // 90.8 - A DIFFERENT RECORDING IS NOT A VIDEO OF THIS SONG. A sped-up, slowed, 8D,
+    // cover or karaoke upload that nobody credited to the artist is dropped, not demoted:
+    // it is the "random rip off" the report heard instead of the film. The artist's own
+    // upload of a version is never dropped, because that is the creator's choice.
+    var ownRows = namedRows.filter(function(r){ return !r.rip; });
+    var fullRows = ownRows.filter(function(r){ return !r.clip; });
+    // THE WHOLE FILM FIRST. A row that carries the song's whole length is what a music
+    // video is; an edit of it is the fallback, not the answer.
+    var wholeRows = fullRows.filter(function(r){ return r.whole; });
+    var kept = (wholeRows.length ? wholeRows : fullRows).filter(function(r){ return !r.far; });
+    var use = kept.length ? kept : (wholeRows.length ? wholeRows : fullRows);
     return use.map(function(r){ return r.c; });
   }
 
@@ -25279,6 +25356,26 @@ function startLyricsAutoScroll(keepPos, noReset) {
           return scVideoNoVideo(songOf, 'The videos found were not this song, so the song plays on.');
         }
       }
+      // 90.8 - AND WHOSE UPLOAD IT REALLY IS. The search's channel is what the catalogue
+      // said; the player answers with the channel actually behind the id. A channel pushing
+      // a different recording of the song - slowed, sped up, 8D, a cover, karaoke - is not
+      // this song's video, and is stepped past exactly as a wrong title is.
+      if(r && r.author && !cand.own){
+        var whoseFilm = scVideoState.last || {};
+        if(scVideoOtherCut(r.author, r.title || '') &&
+           !scVideoChannelOfficial(r.author, whoseFilm.artist || '')){
+          var triedCut = Number(scVideoState.wrongFilms) || 0;
+          scVideoState.wrongFilms = triedCut + 1;
+          var candsCut = scVideoState.cands || [];
+          if(candsCut.length > 1 && triedCut < 3){
+            scVideoFoot('That upload is an edit of the song, not its video - trying the next result.');
+            scVideoNext();
+            return false;
+          }
+          scVideoSpin(false);
+          return scVideoNoVideo(whoseFilm, 'The videos found were edits of this song, so the song plays on.');
+        }
+      }
       if(!r || !r.rungs || !r.rungs.length){
         scVideoSpin(false);
         // NOTHING TO PLAY AT ALL: the cover, not a black panel with a line on it.
@@ -25336,6 +25433,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
       // the sound and the cover is the picture (scVideoNoVideo), so the song - and the sheet
       // that follows it - run their whole length instead of a minute of somebody's teaser.
       var shortFilm = !!(songLen > 0 && scVideoState.vidLen > 0 && scVideoState.vidLen < songLen * SC_VQ_FULL_SHARE);
+      // 90.8 - A FILM THAT STOPS WELL SHORT OF THE SONG IS NOT THE WHOLE FILM. The road
+      // below only looked for a fuller one under half the song; an upload that is three
+      // quarters of it was simply played. A partial film gets the same one search, and
+      // keeps itself when there is nothing fuller to be had.
+      var partialFilm = !!(songLen > 0 && scVideoState.vidLen > 0 &&
+                           scVideoState.vidLen < songLen * SC_VQ_WHOLE_SHARE);
       var offNote = 'That clip runs ' + scVideoMMSS(scVideoState.vidLen) + ' for a ' +
         scVideoMMSS(songLen) + ' song';
       var noFullFilm = function(){
@@ -25347,6 +25450,8 @@ function startLyricsAutoScroll(keepPos, noReset) {
       if(shortFilm){
         if(scVideoState.clipTried) return noFullFilm();
         scVideoState.clipTried = 1;
+      } else if(partialFilm && !scVideoState.clipTried){
+        scVideoState.clipTried = 1;          // one look for the whole-length film
       } else if(!far || scVideoState.wrongTried){
         return apply();
       } else {
@@ -25367,7 +25472,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
         scVideoState.cands = list;
         scVideoState.ci = 0;
         scVideoState.wrongTried = false;      // what loads next is a search result
-        var nx = scVideoEl('scVideoNext'); if(nx) nx.style.display = list.length > 1 ? '' : 'none';
+        var ot = scVideoEl('scVideoOther'); if(ot) ot.style.display = list.length > 1 ? '' : 'none';
         return scVideoLoad(list[0]);
       });
     }).catch(function(){
@@ -25408,7 +25513,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
     scVideoState.wrongFilms = 0;
     if(t.key) scVideoState.songKey = String(t.key);
     scVideoCoverHide();
-    var other = scVideoEl('scVideoNext');
+    // 90.8 - NEXT IS THE NEXT SONG, SO IT IS ALWAYS THERE. The other-upload button is the
+    // one that belongs to a result list, and it waits for one.
+    var other = scVideoEl('scVideoOther');
+    var nxt = scVideoEl('scVideoNext');
+    if(nxt) nxt.style.display = '';
     scVideoState.wrongTried = false;
     scVideoState.clipTried = 0;      // 85.3.21 - one look for a full-length film per song
     if(t.videoId){
@@ -25547,6 +25656,27 @@ function startLyricsAutoScroll(keepPos, noReset) {
       ' song - that is a cut of it, not the video. Trying the next one.');
     scVideoNext();
     return true;
+  }
+
+  // ── 90.8 - NEXT IS THE NEXT SONG, NOT ANOTHER UPLOAD OF THIS ONE ───────────
+  // The one control on the video tab's bar was "try the next search result": it walked
+  // the uploads of the song that was already on, and with a single result it was not even
+  // on the screen. So a press that asked for the next film answered with the same song
+  // again - the report in one line, "hitting next should actually go to the next song and
+  // next mv". The step is the player's own skip, so the queue, the sheet, the notification
+  // and the buds all move together, and the tab's own follow loads the new song's film.
+  // A song from the streaming shelf is stepped by the shelf's own road, because that is
+  // the thing that is sounding. Walking another upload of this song stays one small
+  // button (OTHER) away.
+  function scVideoNextSong(){
+    try{
+      if(typeof scStreamState === 'object' && scStreamState && scStreamState.barOn &&
+         typeof scStreamNext === 'function'){ scStreamNext(1); return true; }
+    }catch(_eNextStream){}
+    try{
+      if(typeof hardAdvance === 'function'){ hardAdvance(1, true); return true; }
+    }catch(_eNextSong){}
+    return false;
   }
 
   function scVideoNext(){
@@ -25704,8 +25834,10 @@ function startLyricsAutoScroll(keepPos, noReset) {
     try{ document.body.classList.add('sc-video-open'); }catch(_eBody){}
     scVideoState.open = true;
     scVideoFxApply();
-    var other = scVideoEl('scVideoNext');
+    var other = scVideoEl('scVideoOther');
     if(other) other.style.display = 'none';
+    var nxt = scVideoEl('scVideoNext');
+    if(nxt) nxt.style.display = '';
     var t = scVideoTrack();
     if(!t){
       scVideoTitle('Music video', '');
@@ -26930,7 +27062,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.7';
+  const APP_VERSION = '90.8';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27742,6 +27874,14 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video tab read `title` only, so every song saved on the phone looked nameless and was
   // never searched for. And the transport was hidden by stylesheet the moment the cover
   // took the screen, so a song with no film had no play/pause, seek or clock to press.
+  // 90.8 - NEXT WENT NOWHERE NEW, AND THE FILM WAS SOMEBODY'S RE-EDIT. "hitting next
+  // should actually go to the next song and next mv" - it walked the other uploads of the
+  // song that was already on (and hid itself when there was only one), so the next song
+  // was only reachable by closing the tab. And "mvs should be full length and official by
+  // the actual creator not by some random rip off" - a sped-up, slowed, 8D, remix, cover
+  // or karaoke upload could be the answer, and a film that stopped well before the song
+  // was played as its video. NEXT steps the queue now, OTHER walks the uploads, the
+  // creator's own channel wins the rank, and a whole-length film beats an edit of one.
   // 90.7 - THE WRONG SONG, AND THE SONGS THAT STARTED THEMSELVES. "it downloads the
   // wrong fucking song" and "why is it randomly playing when I have another song playing".
   // The keep road reused the read in hand whenever the entry was `curId`, but that read
@@ -27757,6 +27897,13 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '90.8', date: 'December 6, 2026', title: 'NEXT plays the next song, and a music video is the artist\u2019s whole film', items: [
+      'The music video screen\u2019s NEXT button steps to the next song and shows its video, instead of flipping through more uploads of the song that was already playing - and it is on screen for every song now, including one with no video at all.',
+      'The other uploads are still one press away: OTHER sits beside it whenever the search found more than one.',
+      'Videos by the act that made the song are preferred - the artist\u2019s own channel, their Topic and VEVO uploads - and a sped-up, slowed, 8D, remix, cover or karaoke upload of the song is no longer played as if it were the video.',
+      'A film that stops well before the song does is treated as an edit: the app looks once for the whole-length video, and only keeps the short one when there is nothing fuller.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
     { version: '90.7', date: 'December 6, 2026', title: 'A song keeps the audio it was played with, and nothing starts when nobody asked', items: [
       'Keeping a song from the shelf could save the wrong one. The audio already read belonged to the song before it, and only the \u201ccurrent\u201d id was checked - keep a row inside the window before its own read lands and you got the previous track\u2019s audio under the new name. A song is saved from its own read now, or fetched again by its own id.',
       'The app no longer starts a song over one that is already playing. A resume that was asked for once - a widget tap, a headset press - is read and answered only when nothing is sounding, instead of waiting around to fire on a later tick, and the repeat asks it used to make are gone.',

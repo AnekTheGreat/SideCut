@@ -1,5 +1,92 @@
 # SideCut — repository memory
 
+## 90.8 (December 6, 2026): NEXT steps the queue, and a film is the artist's whole one
+
+**The owner's report**, one line: "hitting next should actually go to the next song and
+next mv and mvs should be full length and official by the actual creater not by some
+random rip off". Two faults, both on the music video tab, both visible in the code.
+
+**NEXT WALKED THE UPLOADS OF THE SONG ALREADY PLAYING.** `scVideoNext()` was
+`ci = (ci + 1) % cands.length` - it stepped through the other search results for the song
+on the screen - and the button that called it was `style="display:none"` unless the search
+had returned more than one. So the one control on the tab's bar could not reach the next
+song at all: with one result it was not on the glass, and with several it answered with
+the same song again. The button is the queue's step now (`scVideoNextSong`: the player's
+own `hardAdvance(1, true)`, or `scStreamNext(1)` when what is sounding is a song from the
+source, so the shelf, the queue, the notification and the buds move together), and the
+tab's existing follow loads the new song's film. Walking the uploads is `OTHER`, beside
+it, and appears only when the search found more than one. NEXT is on the bar for every
+song now - including a song with no film, which is exactly when stepping on is worth a
+press - and the cover's old `display:none` is gone with it.
+
+**"OFFICIAL BY THE ACTUAL CREATOR" IS THREE READINGS OF ONE CANDIDATE.** The rank had no
+notion of who uploaded a film: `owner.indexOf(artist)` was worth +9 if the first credit
+appeared anywhere in the channel name, and a sped-up, slowed, 8D, cover or karaoke upload
+was merely demoted by 14 points, so with nothing better in the answer it was played as the
+video. `scVideoChannelOfficial` now answers one question - the creator's own door? - from a
+credited artist's channel (every credit, split the way the search splits them), the label's
+auto channel (`Artist - Topic`), a VEVO channel, or a channel that says it is official -
+and that is worth +18, more than any other single fact a candidate carries; a channel with
+no tie to the song loses the tie at -6. `scVideoOtherCut` reads a second fact - a different
+recording wearing this song's title (slowed, sped up, 8D, nightcore, remix, cover, karaoke,
+instrumental, mashup, loop, extended, bass boosted, reverb, reaction, duet, status clip) -
+and such a row is **dropped**, not demoted, unless the channel is the artist's own (the
+act's own version is the act's choice). Deliberately not on that list: "lyrics" and
+"visualizer", because `LYRICAL VIDEO` is how a label names its official film - refusing it
+would refuse the creator, and a captured answer set proves it (`BK`'s own "LYRICAL VIDEO"
+upload is still kept).
+
+**AND THE PLAYER'S OWN ANSWER IS CHECKED BEFORE A FILM IS ATTACHED.** The search's channel
+is what the catalogue said; `scVideoPlayer` now carries `videoDetails.author` and
+`scVideoLoad` refuses a film whose real channel is pushing another recording of the song
+and is not the artist's own - stepped past on the same road a wrong title already is, with
+the cover as the honest ending when none of the results is the film.
+
+**"FULL LENGTH" IS TWO PLACES.** `SC_VQ_WHOLE_SHARE` (0.85) is new. In the rank, a row
+that carries the song's whole length is a tier above an edit of it: the whole films are
+what is kept when any exist, and a short one is only the answer when there is nothing
+whole (`SC_VQ_FULL_SHARE` still marks a sub-half-length teaser, unchanged). In
+`scVideoLoad`, a film that arrives shorter than 85% of the song now gets the same one
+search for the full one that a sub-half film already got (`clipTried`), and it keeps
+itself when there is nothing fuller to be had rather than leaving the tab with a cover.
+
+**WHAT WAS NOT DONE.** The look was not touched again - no restyle came with this release.
+Nothing about the stream, the library, the player or the press doors changed; the release
+is the video tab's bar, its ranking and its player check.
+
+**CHECKED**: `node dev/check-9080.cjs` **53 assertions, 0 failed**, the new gate. It drives
+the shipped `scVideoNextSong` (deck step, shelf step, and a refusal that cannot throw), the
+shipped `scVideoNext` (walks, wraps, and does nothing with one upload), and the shipped
+rank and its helpers against the questions this release is about: every official door,
+every different-recording marker, a lyric video kept, the artist's own sped-up upload kept,
+the official upload winning an exact tie with a re-upload, a sped-up cut alone landing on
+the cover, the whole film beating an edit of it and the edit still playing alone. It reads
+the page where the two buttons are built and wired, where the cover and the start keep
+NEXT and put OTHER away, where the player reports the channel, where `scVideoLoad` refuses
+an edit, and where the partial film goes looking for the whole one. Release facts: all ten
+inline scripts parse, the page and the shell cache are `90.8`, one `90.8` entry sits above
+90.7 with no word the Play channel filters, both OTA bundles carry it, and this file does.
+Neighbours unchanged: 9060 **41**, 85314 **38**, 9001 **75**, 9050 **44**, 9040 **84**,
+9015 **56**, 8532 **213**, 8530 **204**, 8531 **204**, 8533 **235**, 8534 **243**, 857 **41**,
+855 **46**, 859 **54**, 9070 **27**. Three historical gates (`9060`, `85314`, `9001`) had the
+new helpers added to their sandboxes - with a note in each file, not one assertion
+repinned - because they cut `scVideoRank` out of the page and it now reads the channel and
+the whole-film share. The full `dev/check-*.cjs` battery was run on this tree and on
+unmodified `git archive HEAD`: the failing set is identical (65 historical gates, each one
+pinning its own old release).
+
+**NOT CHECKED**: anything on a device - no phone, no browser, no player call from this
+sandbox (`LOGIN_REQUIRED` from this IP). What is proven is what the rank does with the
+answers the gate holds and that the buttons are wired to what they say they are; it is not
+proven that a particular song's own film is on a channel that names its artist, and a song
+whose only full-length upload is on an uncredited channel will still play that upload -
+because nothing in the answer says it is a copy. If a video still looks like someone
+else's edit, the footer line and the `OTHER` button are the first things to read.
+
+**BUNDLES**: `ota/update.zip` **1414271 bytes**, `ota-play/update.zip` **1414286 bytes**,
+both rebuilt to the fix point and both `--check OK`, both carrying `APP_VERSION = '90.8'`.
+Page-only: no native change, so this arrives over the air and needs no new APK.
+
 ## 90.7 (December 6, 2026): a kept song keeps its own audio, and nothing starts unasked
 
 **The owner's report**, in one message with four asks: "fix streaming downloading it downloads

@@ -89,8 +89,14 @@ function grabVar(name) {
 const CUT = ['scVideoTitleWords', 'scVideoAllWords', 'scVideoHasWords', 'scVideoSegments',
   'scVideoRunAt', 'scVideoExtraOk', 'scVideoSegmentScore', 'scVideoNameReadings',
   'scVideoRawKey', 'scVideoOwnParts', 'scVideoPartNamed', 'scVideoEveryPartNamed',
-  'scVideoEveryPartRaw', 'scVideoTitleMatch', 'scVideoRank'];
-let src = ['SC_VIDEO_CREDIT_WORDS', 'SC_VIDEO_CREDIT_MARKERS', 'SC_VQ_FULL_SHARE'].map(grabVar).join('\n');
+  'scVideoEveryPartRaw',
+  // 90.8 - the rank now reads the channel and the length, so the helpers it is built on
+  // are cut with it. Not one assertion in this gate is repinned: every case below is the
+  // same question, asked of a rank that can also see who uploaded the film.
+  'scVideoCreditNames', 'scVideoChannelWords', 'scVideoChannelOfficial', 'scVideoOtherCut',
+  'scVideoTitleMatch', 'scVideoRank'];
+let src = ['SC_VIDEO_CREDIT_WORDS', 'SC_VIDEO_CREDIT_MARKERS', 'SC_VQ_FULL_SHARE',
+  'SC_VQ_WHOLE_SHARE', 'SC_VIDEO_OTHER_CUT'].map(grabVar).join('\n');
 src += '\n' + CUT.map(grab).join('\n');
 // The deck's length is what the rank measures a film against; the gate sets it per case.
 src += '\nvar SONG_DUR = 0;\nfunction scVideoAudioEl(){ return { duration: SONG_DUR }; }\n';

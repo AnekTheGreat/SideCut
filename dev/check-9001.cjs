@@ -194,13 +194,17 @@ console.log('\n4. A title that contains the song is not the song');
   if (!creditDecl) throw new Error('SC_VIDEO_CREDIT_WORDS is missing');
   const markerDecl = (page.match(/var SC_VIDEO_CREDIT_MARKERS = \{[^\n]*\};/) || [])[0];
   if (!markerDecl) throw new Error('SC_VIDEO_CREDIT_MARKERS is missing');
+  // 90.8 - the rank also reads the channel and the whole-film share, so its helpers and
+  // their constants belong in this sandbox too. Nothing in this gate is repinned.
+  const otherDecl = (page.match(/var SC_VIDEO_OTHER_CUT = [^\n]+/) || [])[0];
+  if (!otherDecl) throw new Error('SC_VIDEO_OTHER_CUT is missing');
   const ctx = {
     Math, String, Number, Array, Object, RegExp, isFinite, parseInt, console,
-    SC_VQ_FULL_SHARE: 0.5,
+    SC_VQ_FULL_SHARE: 0.5, SC_VQ_WHOLE_SHARE: 0.85,
     scVideoAudioEl: function () { return { duration: 200 }; }
   };
   vm.createContext(ctx);
-  vm.runInContext([creditDecl, markerDecl,
+  vm.runInContext([creditDecl, markerDecl, otherDecl,
     grab('scVideoTitleWords'), grab('scVideoAllWords'), grab('scVideoHasWords'),
     grab('scVideoSegments'), grab('scVideoRunAt'), grab('scVideoExtraOk'),
     grab('scVideoSegmentScore'), grab('scVideoNameReadings'), grab('scVideoRawKey'),
@@ -209,6 +213,8 @@ console.log('\n4. A title that contains the song is not the song');
     // untouched: a song's single-piece name is scored by the rule this gate was written for.
     grab('scVideoOwnParts'), grab('scVideoPartNamed'), grab('scVideoEveryPartNamed'),
     grab('scVideoEveryPartRaw'),
+    grab('scVideoCreditNames'), grab('scVideoChannelWords'),
+    grab('scVideoChannelOfficial'), grab('scVideoOtherCut'),
     grab('scVideoTitleMatch'), grab('scVideoTitleNames'), grab('scVideoRank')
   ].join('\n'), ctx);
   const match = ctx.scVideoTitleMatch;
