@@ -181,9 +181,18 @@ console.log('\n3. The page asks for it when the app is opened');
   ok('it is called as the app boots', /window\.__scGhostClearRow = scGhostClearRow;\s*try\{ scGhostClearRow\(\); \}/.test(page));
   ok('and again when the app comes back to the foreground',
     /visibilityState !== 'visible'\) return;\s*\/\/ 90\.1\.9[\s\S]{0,200}scGhostClearRow\(\);/.test(page));
-  ok('it is NOT the pending-resume check, which stands down while a song plays',
-    /if\(!activeAudio\(\)\.paused\) return;/.test(page)
-    && !/if\(!activeAudio\(\)\.paused\) return;\s*[\s\S]{0,400}?clearGhostDiag/.test(page));
+  // 90.7 - THE MARKER THIS LOOKED FOR IS GONE, AND ITS PREMISE WITH IT.
+  // This asked whether `if(!activeAudio().paused) return;` existed - the pending-resume
+  // check standing down while the deck played - and whether the shade clear sat behind it.
+  // 90.7 took that early return out of the resume check on purpose: it now reads the
+  // request every time and obeys it only when nothing is sounding, because a request left
+  // pending in the plugin was answered later and started a song by itself. So the marker
+  // cannot be the test any more; the intent is stated directly instead - the shade clear
+  // never sits behind a playback test of any kind, and never inside the resume check.
+  ok('it is NOT the pending-resume check, which no longer stands down at all',
+    !/if\(!activeAudio\(\)\.paused\) return;/.test(page)
+    && !/clearGhostDiag[\s\S]{0,200}?scKeySoundPlaying/.test(page)
+    && !/scKeySoundPlaying[\s\S]{0,200}?clearGhostDiag/.test(page));
   ok('it says nothing, toasts nothing and logs nothing',
     !/scGhostClearRow[\s\S]{0,200}?toast\(/.test(page)
     && !/clearGhostDiag[\s\S]{0,200}?ghostStep/.test(page));

@@ -1,5 +1,70 @@
 # SideCut — repository memory
 
+## 90.7 (December 6, 2026): a kept song keeps its own audio, and nothing starts unasked
+
+**The owner's report**, in one message with four asks: "fix streaming downloading it downloads
+the wrong fucking song", "why is it randomly playing when I have another song playing and it
+randomly decides when to start and stop", "make it easier and cleaner to look at", and push.
+Two real faults, both found by reading the code rather than by a screenshot; the look was not
+changed (see the last section).
+
+**THE WRONG SONG WAS A REUSED READ, LABELLED BY `curId`.** `scStreamCropFile(id)` is what Keep
+and Save-the-file run. It reuses the audio already in memory instead of reading the song again,
+and it asked one question: is `scStreamState.curId === id`? The blob in hand is the one the LAST
+COMPLETED read produced, and `curId` changes the instant the next song starts - so inside that
+window the answer was yes while the audio was the previous song's. Tap a row, tap Keep before
+its own read lands (a 4-minute read is not instant), or skip and keep straight away, and the
+file saved was the song before it, under the new song's name. The app already recorded which
+song each read belonged to - `scStreamState.blobId` is set to `curId` when the read lands - so
+the guard is now `curId === id && blobId === id`; anything else (no label included) goes to the
+cache or a fresh resolve by the entry's own `videoId`. The gate drives the shipped function
+twice and reads the bytes back: a stale read gives `B-FRESH-AUDIO`, its own read still gives
+`B-OWN-AUDIO`.
+
+**THE RANDOM PLAYING WAS TWO ROADS THAT STARTED THE DECK, NEITHER ASKED TO.**
+
+1. *A resume request that was never consumed.* `scWidgetResumeCheck()` ran on a 10-second poll
+   and on `visibilitychange`, and it returned early - before touching the widget bridge - whenever
+   `activeAudio()` (the deck) was not paused. The bridge read is what CLEARS the native request,
+   so a request made while a song from the shelf was the thing sounding stayed pending, and was
+   answered later on a tick nobody asked for: `scResumeRestoredSong()` loaded a **library** song
+   onto the deck and played it over the sound that was already there. `scKeySoundPlaying()` -
+   the one whole-app answer the headset door already used - is consulted now, the deck's pause is
+   no longer read as "nothing is playing", and the request is consumed every time it is read
+   whether or not it can be obeyed. `scResumePollStart()`'s 40-second retry loop asked the same
+   wrong question (`!activeAudio().paused`) and now asks the same whole-app one.
+2. *The music video tab starting the song.* `scVideoNoVideo()` called `scVideoSong(true)`
+   whenever the tab landed on a song with no film, so merely opening the tab on a paused song
+   began playback; `scVideoFollow()` started the deck on a skip even when it had been paused. The
+   flag that already said whether there was a song running to hand back is
+   `scVideoState.songWasPlaying`, set by `scVideoHoldSong` when the film takes the sound - both
+   now give the sound back only when the tab had actually taken it away, so a paused song stays
+   paused. The literal `scVideoSong(true)` call stays inside its guard in both functions, which is
+   what 85321's reading of the cover road looks for.
+
+**WHAT WAS NOT DONE, AND WHY.** "Make it easier and cleaner to look at" was not answered with a
+restyle: the layout has never been seen from here (no phone, no browser, and the player endpoint
+answers `LOGIN_REQUIRED` from this IP), and a blind repaint of screens that are working is how a
+release breaks things nobody asked to change. Which screen is cluttered is the owner's call.
+
+**THE UNPAUSE ON HEADPHONES** cannot be fixed from the page. A paused session loses its media
+button unless the session has a `setMediaButtonReceiver`, which is the native `SideCutButtons`
+class added in 90.4 - so a build with it (both OTA channels carry 90.4's `index.html`, but the
+APK is what has the Java) is the only road. 90.7's page half is the part above: a press that
+arrives while something is already sounding no longer starts a different song.
+
+**CHECKED**: `dev/check-9070.cjs` 27 assertions, 0 failed (the keep road driven twice, the three
+resume roads, both video-tab roads, and this release's facts); neighbours 9060 41, 9050 44,
+9040 84, 9015 56, 9001 75, 85314 38, 8530 204, 8531 204, 8532 213, 8533 235, 8534 243, 857 41,
+855 46, 859 54 all green; `dev/check-9019.cjs` repinned (42) because the line it looked for as
+the resume check's stand-down is gone - see the note in that file; the full `dev/check-*.cjs`
+battery matches the `git archive HEAD` baseline (65 historical gates, identical set). **NOT CHECKED**: anything on
+a device - the two fixes are read off the code and driven in the gate, not seen in the app, and
+the unpause itself is untouched because it needs the APK.
+
+**BUNDLES**: `ota/update.zip` and `ota-play/update.zip` rebuilt to the fix point, both
+`--check OK`, both carrying `APP_VERSION = '90.7'`.
+
 ## 90.6 (December 6, 2026): a song saved from YouTube is recognised as its own music video
 
 **The owner's report**: "it's not playing the mv the actual video it's only playing the audio".

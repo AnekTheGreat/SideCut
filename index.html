@@ -18794,7 +18794,19 @@ function startLyricsAutoScroll(keepPos, noReset) {
     var vid = String(entry.videoId || (t && t.videoId) || '');
     var url = '';
     var fresh = '';
-    try{ if(String(scStreamState.curId) === id && scStreamState.blobUrl) url = scStreamState.blobUrl; }catch(_eCf1){}
+    // 90.7 - THE BLOB BELONGS TO A SONG, NOT TO "WHATEVER IS CURRENT".
+    //
+    // This reused the read only when the entry matched `scStreamState.curId` - but the
+    // blob in hand is the one the LAST completed read produced, and `curId` changes the
+    // moment the next song starts. So keeping a song inside that window (tap a row, tap
+    // Keep before its read lands, or skip and keep straight after) saved the previous
+    // song's audio under the new song's name: "it downloads the wrong song".
+    // `scStreamState.blobId` was already recording which song the read was for, so that
+    // is what decides now; anything else goes to the cache or a fresh resolve by id.
+    try{
+      if(String(scStreamState.curId) === id && String(scStreamState.blobId || '') === id && scStreamState.blobUrl)
+        url = scStreamState.blobUrl;
+    }catch(_eCf1){}
     if(!url && vid){ try{ var hit = scStreamCacheGet(vid); if(hit && hit.url) url = hit.url; }catch(_eCf2){} }
     if(!url && vid){
       step('find');
@@ -22485,7 +22497,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
     scVideoChip('');
     scVideoFoot('The song plays on - there is nothing to show for it.');
     var nx = scVideoEl('scVideoNext'); if(nx) nx.style.display = 'none';
-    scVideoSong(true);
+    // 90.7 - THE TAB FOLLOWS THE SONG; IT DOES NOT START IT.
+    // A song with no film used to start the deck here, so merely opening the music
+    // video tab began playback (and, from the clip road, the song was supposed to
+    // carry on). Only a song the tab had actually taken away is given back - the
+    // flag scVideoHoldSong sets - so opening the tab on a paused song leaves it paused.
+    if(scVideoState.songWasPlaying){ scVideoState.songWasPlaying = false; scVideoSong(true); }
     scVideoTickStart();
     return false;
   }
@@ -24647,9 +24664,14 @@ function startLyricsAutoScroll(keepPos, noReset) {
     // THE NEW SONG WAS BEING HELD. Its own play was stopped while the picture owned
     // the sound, so ownership is given back before it is asked to run - the tab is
     // free to take it again if the new clip carries sound.
+    // 90.7 - AND IT IS STARTED ONLY IF IT WAS GOING. The queue moving is not a request
+    // to play: a skip made while the song was paused used to start the deck here, which
+    // is the tab deciding when the music begins. The flag the film sets when it holds
+    // the sound is what says whether there was a song running to hand back.
+    var wasSounding = !!scVideoState.songWasPlaying;
     scVideoOwnSound(false);
     scVideoState.songWasPlaying = false;
-    scVideoSong(true);
+    if(wasSounding) scVideoSong(true);
     scVideoStart(t);
     return true;
   }
@@ -26908,7 +26930,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.6';
+  const APP_VERSION = '90.7';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27720,6 +27742,14 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video tab read `title` only, so every song saved on the phone looked nameless and was
   // never searched for. And the transport was hidden by stylesheet the moment the cover
   // took the screen, so a song with no film had no play/pause, seek or clock to press.
+  // 90.7 - THE WRONG SONG, AND THE SONGS THAT STARTED THEMSELVES. "it downloads the
+  // wrong fucking song" and "why is it randomly playing when I have another song playing".
+  // The keep road reused the read in hand whenever the entry was `curId`, but that read
+  // belongs to the PREVIOUS song until the new one finishes reading - so the audio saved
+  // was the song before it. And two roads started the deck without being asked: a resume
+  // request that was never consumed (a widget tap, a press that landed while a song from
+  // the shelf was sounding) fired later on a 10-second poll, and the video tab's cover
+  // path started the song merely because the tab was opened.
   // 90.6 - THE SONG ITS NAME WAS TOO LONG FOR. "It's not playing the mv, the actual video,
   // it's only playing the audio." A row saved from YouTube keeps the video's whole title as
   // its name, and the tab then asked for that entire eleven-word title inside ONE piece of
@@ -27727,6 +27757,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '90.7', date: 'December 6, 2026', title: 'A song keeps the audio it was played with, and nothing starts when nobody asked', items: [
+      'Keeping a song from the shelf could save the wrong one. The audio already read belonged to the song before it, and only the \u201ccurrent\u201d id was checked - keep a row inside the window before its own read lands and you got the previous track\u2019s audio under the new name. A song is saved from its own read now, or fetched again by its own id.',
+      'The app no longer starts a song over one that is already playing. A resume that was asked for once - a widget tap, a headset press - is read and answered only when nothing is sounding, instead of waiting around to fire on a later tick, and the repeat asks it used to make are gone.',
+      'The music video tab follows what is playing instead of starting it: opening it on a paused song leaves the song paused, and a skip made while paused no longer begins playback.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
     { version: '90.6', date: 'December 6, 2026', title: 'A song saved from YouTube is recognised as its own music video', items: [
       'The music video tab was refusing songs that have one, and playing only their audio. A song saved from YouTube keeps the video\u2019s whole title as its name, and the tab compared that name with the pieces of the same video\u2019s title while asking for all of it inside one piece - so the song\u2019s own video was judged to be a different song, and the tab fell back to a cover with the song playing under it.',
       'The song\u2019s own name is read the way a video\u2019s title is read now: as its pieces. When the video names every piece of the song\u2019s title, it is this song - which is also what a row that carries its artist in the name needed, like "Locket - BK Dhaliwal".',
@@ -46211,6 +46247,14 @@ function _fallbackCopy(text){
       var t = allTracks.find(function(tr){ return tr.id === queue[queueIndex]; });
       if(!t){ scResumeMiss('that song is gone from the library'); return false; }
       if(!t.file){ scResumeMiss('"' + t.name + '" has no audio file'); return false; }
+      // 90.7 - A STRING THAT IS ALREADY SOUNDING IS NOT SILENCE WAITING FOR A PRESS.
+      // Every resume path lands here, and this used to put a LIBRARY song on the deck
+      // whenever a resume request was pending - while a source song (or a film) was the
+      // thing actually playing. That is the "it randomly starts another song" report:
+      // one player's pause was read as "nothing is playing", and the deck was filled and
+      // started over the top of the sound that was already there. The deck is only
+      // touched when nothing else owns the phone, and the stream/film answer first.
+      if(scKeySoundPlaying()){ scResumeMiss('something is already sounding'); return true; }
       var a = activeAudio();
       if(!a){ scResumeMiss('no player'); return false; }
       // Put the song on the element. A blob URL can also be dead after the app was
@@ -46275,7 +46319,13 @@ function _fallbackCopy(text){
       if(scWidgetResumeBusy) return;
       if(!(window.Capacitor && (typeof window.Capacitor.nativePromise === 'function'
           || (window.Capacitor.Plugins && window.Capacitor.Plugins.SideCutWidget)))) return;
-      if(!activeAudio().paused) return;
+      // 90.7 - THE ASK IS THE CONSUMER. This used to return early while the DECK was
+      // playing and never call the bridge at all - so a request left over from a widget
+      // tap (or from a press that landed while a source song was up) stayed pending in
+      // the plugin and was answered later, on a tick nobody asked for. That is the other
+      // half of "it randomly decides when to start": the request outlived the moment it
+      // was for. It is read every time now, and it is obeyed only when nothing is
+      // sounding - the bridge call is what clears it.
       scWidgetResumeBusy = true;
       scWidgetBridge().then(function(res){
         scWidgetResumeBusy = false;
@@ -46283,6 +46333,10 @@ function _fallbackCopy(text){
         // rebuilt from the database during boot, so this keeps asking instead of
         // telling the listener their press did nothing.
         if(!res || !res.resume){ scResumePollStop(); return; }
+        // A REQUEST WANTS TO HEAR SOMETHING, AND THERE IS ALREADY SOMETHING TO HEAR.
+        // A stream, a film or the deck is sounding: the press that left this request is
+        // over, and starting a library song here is the bug, not the resume.
+        if(scKeySoundPlaying()){ scResumePollStop(); return; }
         scResumeRestoredSong();
         scResumePollStart();
       }).catch(function(){ scWidgetResumeBusy = false; });
@@ -46326,8 +46380,12 @@ function _fallbackCopy(text){
     scResumePolls = 0;
     scResumePoll = setInterval(function(){
       scResumePolls++;
+      // 90.7 - "PLAYING" IS THE WHOLE APP, NOT THE DECK. A song from the shelf, or a
+      // film, made this poll read the paused deck as silence and keep asking for 40
+      // seconds - the retries are what turned a stale request into a song starting by
+      // itself. scKeySoundPlaying() is the one answer the headset door already uses.
       var playingNow = false;
-      try{ playingNow = !activeAudio().paused; }catch(_ePp){ playingNow = false; }
+      try{ playingNow = scKeySoundPlaying(); }catch(_ePp){ playingNow = false; }
       // 67 ticks is a little over 40 s: long enough for a cold library, short
       // enough that a press which cannot play does not keep a ghost alive.
       if(playingNow || scResumePolls > 67){ scResumePollStop(); return; }
