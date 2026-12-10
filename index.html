@@ -19138,6 +19138,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
         scStreamState.curId = String(v.id);
         scStreamState.resumeId = String(v.id);
         scStreamState.resumeAt = Math.max(0, Number(v.at) || 0);
+        // 91 - THE SAME RULE AS THE DECK'S RESTORE: silent on purpose. The mark is what
+        // the stream's own revivers read (the heartbeat, scUndoPlatformPause, the hand-back
+        // watch, the background-stall check), so nothing starts this song until a press
+        // does - and a press clears it, at every door that asks the source to sound.
+        scStreamState.userPaused = true;
         scStreamBarOn(t);
         scStreamBarSync();
         scStreamSay('Tap play to carry on where you left off');
@@ -27062,7 +27067,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '90.8';
+  const APP_VERSION = '91.0';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27874,6 +27879,15 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video tab read `title` only, so every song saved on the phone looked nameless and was
   // never searched for. And the transport was hidden by stylesheet the moment the cover
   // took the screen, so a song with no film had no play/pause, seek or clock to press.
+  // 91 - THE LAST SONG CAME BACK PLAYING BY ITSELF. "The song that was playing recently on
+  // boot should not resume playing automatically - I should have to manually resume it."
+  // The restore loaded the last song without pressing play, and left no mark saying that
+  // was a decision - so its silence was indistinguishable from the OS pausing a song that
+  // was really playing, and the automatic doors (the thirty-second heartbeat, the
+  // platform-pause undo, the second look, the background-stall check) were allowed to
+  // start it. Both restores now mark their song as paused on purpose, so only a press
+  // starts it; and a press request (a widget tap, a media key) carries the time it was
+  // made and expires after two minutes instead of waiting for the next boot.
   // 90.8 - NEXT WENT NOWHERE NEW, AND THE FILM WAS SOMEBODY'S RE-EDIT. "hitting next
   // should actually go to the next song and next mv" - it walked the other uploads of the
   // song that was already on (and hid itself when there was only one), so the next song
@@ -27897,6 +27911,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.0', date: 'December 10, 2026', title: 'The last song waits for a press instead of starting itself', items: [
+      'The song you last played comes back on the player, paused at the second it stopped, and it stays silent until you press play - on the player, the lock screen, the notification, your earbuds or the widget.',
+      'The app no longer starts it for you. The restore left the song looking like one the phone had paused by itself, which is the state the automatic recovery doors are allowed to undo - so a restored song could be started with nobody asking. It is marked as paused on purpose now, and only a press starts it.',
+      'A request left behind by an earlier press (a widget tap, a media key) now expires two minutes after it was made, instead of still being obeyed the next time the app is opened.',
+      'This one is the page, so it arrives over the air; the expiry stamp on that request arrives with the next Android build.'
+    ] },
     { version: '90.8', date: 'December 6, 2026', title: 'NEXT plays the next song, and a music video is the artist\u2019s whole film', items: [
       'The music video screen\u2019s NEXT button steps to the next song and shows its video, instead of flipping through more uploads of the song that was already playing - and it is on screen for every song now, including one with no video at all.',
       'The other uploads are still one press away: OTHER sits beside it whenever the search found more than one.',
@@ -46480,6 +46500,17 @@ function _fallbackCopy(text){
         // rebuilt from the database during boot, so this keeps asking instead of
         // telling the listener their press did nothing.
         if(!res || !res.resume){ scResumePollStop(); return; }
+        // 91 - AN OLD REQUEST IS NOT A PRESS MADE NOW.
+        //
+        // The plugin already drops a request older than two minutes when it carries the
+        // time it was made. The request did not always carry one, so it could outlive the
+        // press that left it by days - and the first boot after it was obeyed, which is a
+        // song starting with nobody asking. When the build sends the stamp, the page reads
+        // it too: a request older than the same two minutes is dropped here and the song
+        // waits for a real press. A build that sends no stamp is answered exactly as
+        // before, so an older APK cannot lose the widget's own tap.
+        var _resAt = Number(res.at) || 0;
+        if(_resAt > 0 && (Date.now() - _resAt) > 120000){ scResumePollStop(); return; }
         // A REQUEST WANTS TO HEAR SOMETHING, AND THERE IS ALREADY SOMETHING TO HEAR.
         // A stream, a film or the deck is sounding: the press that left this request is
         // over, and starting a library song here is the bug, not the resume.
@@ -54495,6 +54526,20 @@ function _fallbackCopy(text){
       mediaSetPlaybackState('paused');
     }catch(e){ /* a media-session hiccup must never break boot restore */ }
 
+    // 91 - THE SONG THAT WAS PLAYING LAST COMES BACK, AND IT COMES BACK PAUSED.
+    //
+    // "The song that was playing recently on boot should not resume playing automatically
+    // - I should have to manually resume it." The restore has always loaded the song
+    // without pressing play, but it never SAID so: `userPaused` is the app's one word for
+    // "this silence was chosen", and every automatic door reads it (the thirty-second
+    // heartbeat, the platform-pause undo, the second look, the background-stall check).
+    // A restored song left it false, so its being paused looked exactly like the OS
+    // having paused a song that was playing - and any of those doors could start it with
+    // nobody asking. The mark is set here, once, and it is cleared by a real start:
+    // onPlayEvt clears it, so the play button, the lock screen and shade, the earbuds, a
+    // widget press and picking another song all start it - which is the manual resume.
+    userPaused = true;
+    try{ scGhostStep('boot -> restored "' + track.name + '" paused, waiting for a press'); }catch(_eBootStep){}
     $('playPauseBtn').classList.add('pulse-cue');
     toast(`Tap play to pick back up on "${track.name}"`, 3500);
   }

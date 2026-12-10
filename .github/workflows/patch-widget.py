@@ -505,8 +505,13 @@ public class SideCutWidgetProvider extends AppWidgetProvider {
 
     static void askResume(Context ctx) {
         try {
+            // 91 - SAY WHEN. A request is a press for the next few seconds, not for the next
+            // time the app is opened. Without this stamp the request had no age at all, so
+            // the page's two-minute window could not apply to it and it was still waiting
+            // days later - which is the song that started by itself when the app booted.
             ctx.getSharedPreferences("sidecut_widget", Context.MODE_PRIVATE)
-                    .edit().putBoolean("pendingResume", true).apply();
+                    .edit().putBoolean("pendingResume", true)
+                    .putLong("pendingResumeAt", System.currentTimeMillis()).apply();
         } catch (Exception ignored) {
         }
     }

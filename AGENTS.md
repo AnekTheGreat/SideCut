@@ -1,5 +1,80 @@
 # SideCut — repository memory
 
+## 91.0 (December 10, 2026): a restored song waits for a press
+
+**The owner's report**, one line: "The song that was playing recently on boot should not
+resume playing automatically I should have to manually resume it".
+
+**WHAT WAS MEASURED FIRST, BECAUSE IT CHANGES THE ANSWER.** The page was booted in a real
+browser (Chromium, this sandbox's preview host) with a seeded library - a real 40-second WAV
+in the `tracks` store, and a `meta.playback` row naming it at 0:05 - and
+`HTMLMediaElement.prototype.play` was instrumented before the load. **No play call was made
+in fifteen seconds**: the deck restored the song at 0:05, paused, with "Tap play to pick back
+up". The same was then done for the source row (`meta.streamTracks` + `streamLast` +
+`lastPlayed`): the bar came up paused and no element was asked to play. So the page's own
+boot was NOT pressing play, and the report had to be one of the roads that starts a restored
+song later, or a request from outside.
+
+**THE RESTORE NEVER SAID ITS SILENCE WAS CHOSEN.** `restorePlaybackState()` and
+`scStreamRestoreLast()` have always loaded the song without playing it, but both left
+`userPaused` false. That variable is the app's one word for "this pause was asked for", and
+EVERY automatic door reads exactly it before putting a song back: the thirty-second
+heartbeat, `scUndoPlatformPause` (a platform pause is undone), `scSecondLook`, and the
+background-stall check in `checkBackgroundPlayback`. A restored song therefore looked
+identical to one the OS had paused mid-song, and any of those doors was entitled to start
+it with nobody asking. Both restores set the mark now, in the shipped functions, and
+`onPlayEvt` still clears it on a real start - so the play button, the notification and lock
+screen, the earbuds, a widget press and picking another song all still start it. That is
+the manual resume this release is about.
+
+**AND A REQUEST FROM OUTSIDE EXPIRED ONLY WHEN IT HAD A CLOCK.** The page already drops a
+native resume request older than two minutes - but `SideCutWidgetProvider.askResume()` wrote
+`pendingResume` without `pendingResumeAt`, and `ghostAskResume` skips the age test when the
+stamp is 0. So a request left by a widget body tap (or a play key that found no session)
+never expired: it waited until the next time the app was opened, and that boot played a
+song. `askResume()` stamps the time now; `ghostAskResume` stamps a request that has none on
+its first read, and returns the age as `at`, and the page refuses one older than the same
+two minutes itself. A build that sends no stamp is answered exactly as before, so an older
+APK cannot lose the widget's own tap.
+
+**WHAT WAS NOT DONE.** No restyle, no new setting, no new screen. The player, the queue, the
+video tab and the library are untouched; nothing about the widget's own controls changed
+except the stamp on the request it leaves.
+
+**CHECKED**: `node dev/check-9100.cjs` **41 assertions, 0 failed**, the new gate. It cuts the
+shipped `restorePlaybackState`, `scStreamRestoreLast` and `scWidgetResumeCheck` out of the
+page by name and brace and drives them in a vm with fakes - it does not read them and hope.
+A saved deck song is put back on the deck, is NOT asked to play, sets `userPaused`, keeps the
+cue and the pulse on the button, and writes the breadcrumb; the heartbeat, the platform-pause
+undo, the second look and the background-stall check are all read at the line that makes
+them refuse a chosen pause, and `onPlayEvt` is read at the line that clears it. A saved
+source row is restored at its second, on the bar, with its own mark, and no play. Against a
+fake bridge: a request ten minutes old is dropped, one a second old is obeyed, and one with
+no stamp is obeyed as before. The two generators are read where they sit - `askResume` writes
+`pendingResumeAt`, `ghostAskResume` declares the age outside its `try`, stamps a missing one
+and returns it, and the method is brace-balanced. Release facts: all ten inline scripts
+parse, the page and the shell cache are `91.0`, one `91.0` entry sits above 90.8 with no word
+the Play channel filters, all four bundle manifests are `91.0`, and this file carries the
+entry. Neighbours unchanged: 9080 **53**, 9070 **27**, 9040 **84**, 9015 **56**, 9001 **75**,
+8534 **243**. The version is `91.0` rather than `91` because every release gate in this tree
+holds the same rule - two numbers, no third - and a one-number release is not worth five
+repins.
+
+**SEEN IN A BROWSER, ON THE SHIPPED BUILD.** With a real 40-second WAV seeded in the
+library and a `meta.playback` row naming it at 0:05, the page came back as `91.0` with the
+song **restored, on the bar, at 0:05, paused** - and a press of the app's own play button
+took it from `paused: true, 0:05` to `paused: false, 0:08`. That is both halves of the ask:
+silent until a press, then the press starts it.
+
+**NOT CHECKED**: no phone and no earbuds. What is proven is that a restored song is marked
+as a chosen pause, that every automatic door reads that mark, and what the two generators
+now write - not which road was actually starting the song on the owner's phone.
+The breadcrumb is the first thing to read: Settings -> Widget's trail now gets
+`boot -> restored "<song>" paused, waiting for a press`, so a song that still starts by
+itself either has no line there (it started from outside) or a `press ->` line above it
+(something asked). The stamp half is native: it arrives with the next Android build, while
+the page half arrives over the air in this bundle.
+
 ## 90.8 (December 6, 2026): NEXT steps the queue, and a film is the artist's whole one
 
 **The owner's report**, one line: "hitting next should actually go to the next song and

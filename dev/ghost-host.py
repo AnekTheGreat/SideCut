@@ -588,24 +588,38 @@ PLUGIN_METHODS = """    // 83.0.7 - the page's own account of a resume: what it 
     @PluginMethod
     public void ghostAskResume(PluginCall call) {
         boolean resume = false;
+        long at = 0;
         try {
             android.content.SharedPreferences sp =
                     getContext().getSharedPreferences("sidecut_widget", Context.MODE_PRIVATE);
             resume = sp.getBoolean("pendingResume", false);
+            at = sp.getLong("pendingResumeAt", 0);
             if (resume) {
                 // 83.0.9 - A REQUEST NOBODY ANSWERED IS NOT STILL WAITING. Two minutes
                 // is far longer than a boot and far shorter than the next day: a press
                 // that could not play must not start music when the app is opened later.
-                long at = sp.getLong("pendingResumeAt", 0);
-                if (at > 0 && (System.currentTimeMillis() - at) > 120000L) {
+                // 91 - AND A REQUEST WITH NO CLOCK IS STAMPED, NOT TRUSTED FOREVER. A build
+                // before this release wrote the request without a time, and that made the
+                // window above unreachable: the request stayed waiting until a song played,
+                // and the next boot played one. Now it gets its two minutes on the first
+                // read; the page is handed the age (`at`) as well, so it can refuse an old
+                // request itself.
+                if (at <= 0) {
+                    at = System.currentTimeMillis();
+                    sp.edit().putLong("pendingResumeAt", at).apply();
+                }
+                if ((System.currentTimeMillis() - at) > 120000L) {
                     sp.edit().remove("pendingResume").remove("pendingResumeAt").apply();
                     resume = false;
                 }
+            } else {
+                at = 0;
             }
         } catch (Exception ignored) {
         }
         JSObject out = new JSObject();
         try { out.put("resume", resume); } catch (Exception ignored) {}
+        try { out.put("at", at); } catch (Exception ignored) {}
         call.resolve(out);
     }
 
