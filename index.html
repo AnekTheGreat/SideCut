@@ -6904,6 +6904,12 @@ html, body{ max-width:100%; overflow-x:hidden; }
     color: var(--gold);
     font-weight: 700;
   }
+  /* 91.1 - A SUNG WORD KEEPS ITS LIGHT. The pacer marks every word before the one
+     being sung, and this is what paints it: the row fills from left to right and
+     stays filled, the way the sheet in a streaming app does. */
+  #lyricsText .lyric-line .lyric-word.sung {
+    color: var(--gold);
+  }
   /* Word-by-word lit word — the same glow the RGB modes animate. --glow-a /
      --glow-b are exactly the two colours rgbApplyHue() cycles every ~90ms, so
      with an RGB theme selected the lit word sweeps with the rest of the app;
@@ -6947,6 +6953,17 @@ html, body{ max-width:100%; overflow-x:hidden; }
     color: var(--gold);
     text-shadow: 0 0 8px color-mix(in srgb, var(--glow-a) 80%, transparent),
                  0 0 18px color-mix(in srgb, var(--glow-b) 55%, transparent);
+  }
+  /* 91.1 - THE ROW FILLS, AND IT STAYS FILLED. The pacer already gives every letter of
+     every word the singer has passed the `lit` mark (the fill 80.3.2 wrote), but the
+     rule above was the ONLY thing that painted them and it is scoped to .current. So
+     the gold died on the frame a word stopped being the sung one, and a word the 50 ms
+     poll stepped over never showed at all: the sheet hit a few words, then moved to the
+     next row. Sung letters keep their light wherever they sit in the row now. */
+  #lyricsText.ll-on .lyric-word .lyric-letter.lit{
+    color: var(--gold);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--glow-a) 70%, transparent),
+                 0 0 16px color-mix(in srgb, var(--glow-b) 45%, transparent);
   }
   #lyricsText.ll-on .lyric-word.current .lyric-letter{
     font-weight: 700;
@@ -16978,7 +16995,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
           if (!_tapHeld && currentIdx !== lastLyricsIdx) {
             allLines.forEach(l => {
               l.classList.remove('current');
-              l.querySelectorAll('.lyric-word').forEach(w => w.classList.remove('current'));
+              l.querySelectorAll('.lyric-word').forEach(w => { w.classList.remove('current'); w.classList.remove('sung'); });
             });
             currentLine.classList.add('current');
             scLyricsMarkPast(allLines, currentIdx);
@@ -17065,7 +17082,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
             lastLyricsIdx = targetIdx;
             allLines.forEach(l => {
               l.classList.remove('current');
-              l.querySelectorAll('.lyric-word').forEach(w => w.classList.remove('current'));
+              l.querySelectorAll('.lyric-word').forEach(w => { w.classList.remove('current'); w.classList.remove('sung'); });
             });
             allLines[targetIdx].classList.add('current');
             scLyricsMarkPast(allLines, targetIdx);
@@ -17402,12 +17419,15 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // by the second verse. On a line change every other line goes back to the trough.
   function scLettersWipeOthers(keepLine){
     try{
-      if(!lettersOn()) return;
       var rows = document.querySelectorAll('#lyricsText .lyric-line');
       for(var i = 0; i < rows.length; i++){
         if(!rows[i] || rows[i] === keepLine) continue;
         var ws = rows[i].querySelectorAll('.lyric-word');
-        for(var j = 0; j < ws.length; j++) clearLetters(ws[j]);
+        for(var j = 0; j < ws.length; j++){
+          clearLetters(ws[j]);
+          // 91.1 - a finished row takes its fill with it.
+          if(ws[j].classList) ws[j].classList.remove('sung');
+        }
       }
     }catch(_eWipe){}
   }
@@ -18009,7 +18029,13 @@ function startLyricsAutoScroll(keepPos, noReset) {
       litTo = fromSec + pace;
     }
     }
-    words.forEach(function(w, wi){ w.classList.toggle('current', wi === litIdx); });
+    // 91.1 - THE WHOLE ROW IS MARKED, not only the word being sung. `sung` is every word
+    // the singer has already passed, so the row fills left to right and a word the poll
+    // stepped over is still shown as sung instead of staying dark until the next row.
+    words.forEach(function(w, wi){
+      w.classList.toggle('current', wi === litIdx);
+      w.classList.toggle('sung', wi < litIdx);
+    });
     // 71.4 - LETTER BY LETTER. The lit word's own letters are walked across the
     // same window the word is being sung over, so the light arrives on the letter
     // that is actually being heard and holds on the last one until the line moves
@@ -27067,7 +27093,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.0';
+  const APP_VERSION = '91.1';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27911,6 +27937,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.1', date: 'December 11, 2026', title: 'Lyrics light every word of the line, and the line stays lit', items: [
+      'The lyrics sheet marks every word of the line as it is sung, in order, and the words already sung keep their light until the next line comes. It used to light one word at a time and drop it again, so a line looked like it hit a couple of words and then moved on.',
+      'A word the highlight stepped over - a fast line, two words on one beat - is shown as sung instead of staying dark, so no word in the line is ever skipped.',
+      'The light still follows the voice letter by letter inside the word being sung, and it still moves to the next line on that line\u2019s own time.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
     { version: '91.0', date: 'December 10, 2026', title: 'The last song waits for a press instead of starting itself', items: [
       'The song you last played comes back on the player, paused at the second it stopped, and it stays silent until you press play - on the player, the lock screen, the notification, your earbuds or the widget.',
       'The app no longer starts it for you. The restore left the song looking like one the phone had paused by itself, which is the state the automatic recovery doors are allowed to undo - so a restored song could be started with nobody asking. It is marked as paused on purpose now, and only a press starts it.',

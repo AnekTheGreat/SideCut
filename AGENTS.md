@@ -1,5 +1,64 @@
 # SideCut — repository memory
 
+## 91.1 (December 11, 2026): the lyrics sheet hits every word, and the row stays lit
+
+**The owner's report**, one line: "lyrics should hit all of the words not just a few then
+switch to a new row, everything like Spotify dude".
+
+**THE PACER HAD ALREADY BEEN WRITING A FILL NOBODY PAINTED.** `scPaceWords` has marked the
+letters of every word the singer has passed as `lit` since 80.3.2, and its own comment says
+so: "a word the singer has passed keeps every letter lit, the sung word sweeps, later words
+stay dark: the line fills left to right". It did. The stylesheet did not:
+`#lyricsText.ll-on .lyric-word.current .lyric-letter.lit` was the ONLY rule that coloured
+them, and it is scoped to `.current`. So a word's gold was taken away on the very frame it
+stopped being the sung word, and a word the 50 ms poll stepped over (two words on one
+rise, a fast line) never showed at all. On the screen that is one gold word at a time, the
+rest of the row dim, then the next row - the report exactly. Nothing was wrong with the
+timing; the mark was there and the paint was not.
+
+**TWO HALVES, THE MARK AND THE PAINT.** The pacer now states both marks in one pass -
+`current` for the word being sung and `sung` for every word before it - so the row's state
+is one fact per word instead of one fact per row. `#lyricsText.ll-on .lyric-word
+.lyric-letter.lit` paints sung letters gold wherever they sit in the row (the
+`.current`-scoped rule is unchanged beside it, and still the brighter glow for the word
+being sung), and `#lyricsText .lyric-line .lyric-word.sung` is gold, which is the same fill
+in word mode. The two row-change clear loops take `sung` off with `current`, so a finished
+row does not keep its fill, and `scLettersWipeOthers` now runs whether or not letter mode
+is on, because clearing the fill is not the letter mode's job.
+
+**WHAT WAS NOT DONE.** No new mode, no new setting, no re-timing and no change to which
+line is current: the sheet still moves on the line's own stamp, the per-song nudge still
+shifts every comparison, and the letter sweep inside the sung word is the 90.0.1 one. The
+player, the source, the library and the video tab are untouched.
+
+**CHECKED**: `node dev/check-9110.cjs` **21 assertions, 0 failed**, the new gate. It cuts
+the shipped `scPaceWords` and its helpers out of the page by name and brace and DRIVES them
+at the page's own 50 ms poll over three rows - an ordinary seven-word line, a fast line the
+poll steps through, and a stamped line whose words are 20 ms apart - with a fake word DOM,
+and asserts: every word of the row is the sung word at some point, every word before it
+carries the sung mark, the marks are always a prefix of the row (left to right, never a gap),
+a stepped-over word is marked sung instead of being left dark, and a stamped row marks every
+word the poll skipped. The stylesheet is read where it sits (both `lit` rules, the `sung`
+rule, and no `opacity` on a sung word), and so are the pacer's two toggles, both row-change
+clear loops and the wipe. Release facts: all ten inline scripts parse, the page and the shell
+cache are `91.1`, the notes carry a `91.1` entry with no word either channel filters, and the
+version is two numbers with no third.
+
+**SEEN IN A BROWSER.** A probe page carrying the shipped lyrics stylesheet and a hand-marked
+row (`I got my head out` sung, `sunroof` current with three letters lit, `tonight` still
+coming) was opened in this sandbox's Chromium: the sung words are gold across the row, the
+current word sweeps, the coming word is plain - the fill the report asked for. That is the
+stylesheet and the marks, not the app's own 50 ms clock; the gate is what drives the clock.
+
+Not checked, and this is the honest part: **no phone and no song listened to.** What is
+proven is that every word of a row is marked in order and that the marks are painted; it is
+not proven that a particular sheet's line timing is right - a row that is itself stamped too
+early still moves early, and that is the per-song nudge or a re-time, not this release.
+
+**BUNDLES**: `ota/update.zip` **1416192 bytes**, `ota-play/update.zip` **1416207 bytes**,
+both rebuilt to their fixed point, both `--check OK`, both carrying `APP_VERSION = '91.1'`.
+Page-only: no native change, so this arrives over the air and needs no new APK.
+
 ## 91.0 (December 10, 2026): a restored song waits for a press
 
 **The owner's report**, one line: "The song that was playing recently on boot should not
