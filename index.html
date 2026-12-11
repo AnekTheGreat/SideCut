@@ -27118,7 +27118,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.3';
+  const APP_VERSION = '91.4';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27962,6 +27962,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.4', date: 'December 11, 2026', title: 'The last song stays silent until you press play', items: [
+      'Opening the app no longer starts the song you last played. A stored request to play the last song is only obeyed while the app is already open, so a boot is silent.',
+      'The "Picked back up on ..." message and the song starting at 0:01 when the app was opened came from that stored request. The app still remembers where you stopped, and a press on the player, the lock screen, the notification or your earbuds picks it up.',
+      'A press on the home screen widget while the app is closed now opens the app without starting a song. Press play in the app, or on the widget while the app is running.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
     { version: '91.3', date: 'December 11, 2026', title: 'A boot leaves the player empty instead of picking the last song back up', items: [
       'Opening the app no longer puts your last played song back on the player. A fresh start shows nothing playing, and nothing is cued up for you.',
       'The player used to load the saved song, paused, and ask you to press play. The library and the shelf both did it, so a boot could bring the old song back from either one. Both wait for you to pick a song now.',
@@ -46548,9 +46554,10 @@ function _fallbackCopy(text){
       return true;
     }catch(_eRes){ return false; }
   }
-  // One bridge call, only when it can matter: while nothing is playing. Called
-  // after the boot restore, when the app comes back to the foreground (a warm app
-  // never re-runs boot), and by the widget poll below.
+  // One bridge call, only when it can matter: while nothing is playing, and only for a
+  // request made while this page is already running. Called when the app comes back to
+  // the foreground (a warm app never re-runs boot) and by the widget poll below.
+  var scPageBootAt = Date.now();
   function scWidgetResumeCheck(){
     try{
       if(scWidgetResumeBusy) return;
@@ -46570,17 +46577,21 @@ function _fallbackCopy(text){
         // rebuilt from the database during boot, so this keeps asking instead of
         // telling the listener their press did nothing.
         if(!res || !res.resume){ scResumePollStop(); return; }
-        // 91 - AN OLD REQUEST IS NOT A PRESS MADE NOW.
+        // 91.4 - A REQUEST OLDER THAN THIS PAGE IS NOT A PRESS MADE NOW.
         //
-        // The plugin already drops a request older than two minutes when it carries the
-        // time it was made. The request did not always carry one, so it could outlive the
-        // press that left it by days - and the first boot after it was obeyed, which is a
-        // song starting with nobody asking. When the build sends the stamp, the page reads
-        // it too: a request older than the same two minutes is dropped here and the song
-        // waits for a real press. A build that sends no stamp is answered exactly as
-        // before, so an older APK cannot lose the widget's own tap.
+        // The plugin writes the request before the app is opened, so it always predates a
+        // cold boot. Obeying it there is the song that started itself when the owner
+        // opened the app: the pending resume from a widget tap (or a press that found no
+        // session) was read on boot and played, with "Picked back up" on the screen and
+        // the last song at 0:01. The plugin drops a request after two minutes and that was
+        // not enough, because the boot is exactly the moment it fires. The page answers a
+        // request only when it was stamped after this page started (plus a small grace for
+        // the bridge call), so a press made while the app is open still plays and a boot
+        // never does. An unstamped request from an older APK is not obeyed either: there
+        // is no way to tell it from a leftover, and a boot that starts a song is worse.
         var _resAt = Number(res.at) || 0;
-        if(_resAt > 0 && (Date.now() - _resAt) > 120000){ scResumePollStop(); return; }
+        if(!(_resAt > scPageBootAt + 500)){ scResumePollStop(); return; }
+        if((Date.now() - _resAt) > 120000){ scResumePollStop(); return; }
         // A REQUEST WANTS TO HEAR SOMETHING, AND THERE IS ALREADY SOMETHING TO HEAR.
         // A stream, a film or the deck is sounding: the press that left this request is
         // over, and starting a library song here is the bug, not the resume.
@@ -54450,18 +54461,14 @@ function _fallbackCopy(text){
         // press, not the boot doing it. The function itself is kept because a historical
         // gate drives it; nothing in the boot path calls it.
         // restorePlaybackState();   (deliberately off - see above)
-        // 73.4.2 - and if the app was opened BY the widget, press play on what the
-        // restore just put on the deck (the request is only there when nothing was
-        // playing). Delayed a moment so the native bridge is up and the restored
-        // source has had time to resolve; with no request this does nothing and the
-        // "Tap play to pick back up" cue stays exactly as it was.
-        // 83.0.7 - ONE ASK WAS NOT ENOUGH. A hidden boot has to hydrate the
-        // library out of the database before there is a queue to resume, so a press
-        // that asked at 700 ms could read the request and find nothing to play. The
-        // request is no longer consumed by asking, which makes asking again safe.
-        [700, 2500, 5000, 8000].forEach(function(ms){
-          setTimeout(function(){ try{ scWidgetResumeCheck(); }catch(_eWr){} }, ms);
-        });
+        // 91.4 - AND A REQUEST FROM BEFORE THIS PAGE IS NOT A PRESS ON THIS PAGE.
+        //
+        // The four asks that used to run here (700 ms to 8 s) read whatever resume
+        // request the widget plugin had stored and pressed play on it. That is how a
+        // request left by an earlier press became the song that started itself when the
+        // app was opened: the "Picked back up on ..." toast, the last song at 0:01, no
+        // finger on the app. The page does not ask at boot any more; a request must be
+        // newer than this page to be obeyed (see scWidgetResumeCheck).
       }
       // Small delay so the "what's new" popup reads as a deliberate moment
       // once the library/UI has settled, rather than flashing in instantly

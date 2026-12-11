@@ -1,5 +1,63 @@
 # SideCut — repository memory
 
+## 91.4 (December 11, 2026): the song starts on a press, never on a stored request
+
+**The owner's report**, over a screenshot of the app just opened: "Picked back up on
+\"GTA 7\"" over the Home screen, the player at **0:01** with a pause button. 91.3 had just
+shipped, so the page's own restores were already off - and yet the song was up. That
+toast is written in exactly one place, `scResumeRestoredSong`, so the song was started by
+the resume door and not by the restore. The second on the clock proves it: a restore
+comes back at the saved second, this song had just started.
+
+**THE REQUEST PREDATES THE BOOT, AND THE BOOT OBEYED IT.** The widget plugin writes
+`pendingResume` before the app is opened - a widget body tap, a play key that found no
+session, the hidden player's own `onCreate`. The page then read that request at boot
+(the four asks at 700 ms, 2.5 s, 5 s and 8 s) and pressed play. 91.0 dropped a request
+after two minutes and 91.3 stopped the restores, but neither could help here: the request
+is fresh at the moment the app opens, because that is when it is written, and the boot is
+exactly when it fires. So the page obeyed a request that it could not tell apart from a
+leftover - and to the owner the app started the last song by itself.
+
+**A REQUEST MUST BE NEWER THAN THE PAGE.** `scPageBootAt` is stamped once when the page
+starts. `scWidgetResumeCheck` now drops any request stamped before the page existed (with
+500 ms of grace for the bridge call), and the four boot asks are gone - the boot does not
+read the bridge at all. A request made while the app is already open is still obeyed, so
+a widget press with the app in the background, a lock-screen press and an earbud press all
+still play. A request with no stamp (an APK older than 91.0) is dropped too: there is no
+way to tell it from a leftover, and a boot that starts a song is worse than a widget tap
+that does not.
+
+**WHAT THIS COSTS, ON THE RECORD.** A press on the home screen widget while the app is
+closed used to leave that request and then start the song. It now opens the app and starts
+nothing - the press still arrives (the widget's own media keys, the hidden player), but
+the page will not play from a request older than itself. The alternative is the behaviour
+in the screenshot, and the owner has now asked for this twice.
+
+**WHAT WAS NOT DONE.** Nothing about the player, the queue, the restores, the media
+buttons or the widget's own drawing changed; the request is still written by every press
+the widget already recognised, and it is still stamped and still expires. 91.3's empty
+boot and 91.0's deliberate pause are untouched.
+
+**CHECKED**: `node dev/check-9140.cjs` **29 assertions, 0 failed**, the new gate. It cuts
+the shipped `scWidgetResumeCheck` out of the page and drives it in a vm against a fake
+bridge: a request 900 ms before the page started starts nothing and arms no retry; a
+request 1.2 s after the page started plays and arms the retry; a ten-minute-old request is
+dropped; an unstamped request is dropped. It reads the rule and the two-minute line where they sit, the one
+stamp of `scPageBootAt`, the boot block with the four asks gone and no call to the check,
+and the two doors that still run it (the foreground check and the widget poll). Release
+facts: the page and the shell cache are `91.4`, one `91.4` entry sits above 91.3 with no
+word the Play channel filters, the version is two numbers with no third, all ten inline
+scripts parse, this file carries the entry, and all four bundle manifests read `91.4`.
+
+**NOT CHECKED**: no phone, and no browser run for the resume door - it needs the native
+bridge to answer. What is proven is what the page does with each answer the bridge can
+give, not which press wrote the request on the owner's phone.
+
+**BUNDLES**: `ota/update.zip` **1418006 bytes**, `ota-play/update.zip` **1418022 bytes**,
+both rebuilt to their fixed point, both `--check OK`, both carrying
+`APP_VERSION = '91.4'`. Page-only: no native change, so this arrives over the air and
+needs no new APK.
+
 ## 91.3 (December 11, 2026): a boot leaves the player empty, and the last song waits to be picked
 
 **The owner's ask**, one line: "WHEN I BOOT THE APP IT SHOULDNT PICK BACK UP ON MY LAST
