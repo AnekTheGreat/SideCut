@@ -19038,7 +19038,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
       scStreamSave();            // and the id-only shape is retired on the way out
       scStreamRender();
       scShelfRender();
-      if(typeof scStreamRestoreLast === 'function') scStreamRestoreLast();
+      // 91.3 - THE SHELF DOES NOT PUT THE LAST SONG BACK ON THE BAR ANY MORE.
+      // scStreamRestoreLast is still here for a press from outside, but opening the
+      // app (or reloading this shelf) must not pick the last song up by itself.
     }
     try{
       Promise.resolve(dbGet('meta', 'streamTracks')).then(function(r){
@@ -27116,7 +27118,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.2';
+  const APP_VERSION = '91.3';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27960,6 +27962,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.3', date: 'December 11, 2026', title: 'A boot leaves the player empty instead of picking the last song back up', items: [
+      'Opening the app no longer puts your last played song back on the player. A fresh start shows nothing playing, and nothing is cued up for you.',
+      'The player used to load the saved song, paused, and ask you to press play. The library and the shelf both did it, so a boot could bring the old song back from either one. Both wait for you to pick a song now.',
+      'The app still remembers where you stopped. Pressing play from the widget, the lock screen, the notification or your earbuds picks the last song back up, because that is a press and not the boot doing it.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
     { version: '91.2', date: 'December 11, 2026', title: 'A cleaner screen: the rail stays out of the sheets, and nothing sits on the words', items: [
       'The side rail of tabs (Playlists, Albums and the switch at its foot) no longer floats over an open sheet. It used to sit on top of Settings and the other panels, covering a row and its arrow.',
       'On Home, the round play button on the Now playing bubble no longer covers the song name. The name stops short of the button instead of running under it.',
@@ -54430,7 +54438,18 @@ function _fallbackCopy(text){
         // on the import paths) — NOT on every boot/refresh. Re-running the whole
         // library clean on every load was churning the DB + toasts every reload.
         toast(`Welcome back — ${allTracks.length} track${allTracks.length===1?'':'s'} loaded`);
-        restorePlaybackState();
+        // 91.3 - A BOOT DOES NOT PICK THE LAST SONG BACK UP.
+        //
+        // "When I boot the app it shouldn't pick back up on my last played song." The
+        // restore below used to load the saved song on the deck, paused, with a "Tap play
+        // to pick back up" cue. 91.0 made that pause deliberate; the owner does not want
+        // the song back at all. It is not called now, so a boot lands on an empty player
+        // and Home says nothing is playing. What was saved is still read into
+        // `lastPlaybackState` (see loadFromDB) and still written on every play, so a press
+        // from the widget, the lock screen or the earbuds can still resume it - that is a
+        // press, not the boot doing it. The function itself is kept because a historical
+        // gate drives it; nothing in the boot path calls it.
+        // restorePlaybackState();   (deliberately off - see above)
         // 73.4.2 - and if the app was opened BY the widget, press play on what the
         // restore just put on the deck (the request is only there when nothing was
         // playing). Delayed a moment so the native bridge is up and the restored

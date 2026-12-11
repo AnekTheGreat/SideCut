@@ -1,5 +1,57 @@
 # SideCut — repository memory
 
+## 91.3 (December 11, 2026): a boot leaves the player empty, and the last song waits to be picked
+
+**The owner's ask**, one line: "WHEN I BOOT THE APP IT SHOULDNT PICK BACK UP ON MY LAST
+PLAYED SONG OTA UPDATE GO".
+
+**91.0 MADE THE PAUSE DELIBERATE; IT STILL PUT THE SONG BACK.** That release set
+`userPaused` in both restores so the automatic doors could not start a restored song, and
+the gate proved no `play()` call was made at boot. But the song still came back: the deck
+restore loaded it at its second, the shelf restore put its own row on the bar behind a
+cover, and both showed "Tap play to pick back up". To the owner that IS the app picking
+back up on the last song. This release stops at the only reading left: do not restore it
+at all.
+
+**TWO CALLS REMOVED, TWO FUNCTIONS KEPT.** `restorePlaybackState()` is no longer called
+from the boot block (the line is commented out with the reason above it), and
+`scStreamLoad()`'s `settle()` no longer calls `scStreamRestoreLast()` - which also ends
+the reload case, where the shelf was put back on the bar mid-session. Both functions stay
+in the page because 91.0's gate cuts them out and drives them; nothing in the boot path
+calls either. A boot now lands on an empty player, Home says "Nothing playing · Nothing
+yet", and no cue toast names the old song.
+
+**WHAT IS SAVED STAYS SAVED.** `savePlaybackState`, `scStreamRemember` and `scLastPlayedSet`
+still write the same rows on every play, and `loadFromDB` still reads the deck row into
+`lastPlaybackState`. `scResumeRestoredSong` still rebuilds the queue from that row, so a
+press from the widget, the lock screen, the notification or the earbuds still picks the
+last song back up - that is a press, not the boot. The 91.0 half (the deliberate-pause
+mark, the two-minute expiry on a resume request) is untouched.
+
+**WHAT WAS NOT DONE.** No new setting, no new screen, no change to the player, the queue,
+the shelf's behaviour once a song is picked, or the resume doors. There is deliberately
+no "resume last song on launch" switch: the owner asked for one behaviour, not a choice.
+
+**CHECKED**: `node dev/check-9130.cjs` **30 assertions, 0 failed**, the new gate. It
+reads the boot block where it sits (the commented-out call, the 91.3 note above it), the
+shelf's `settle()` with no call in it, and counts live code lines - a comment naming a
+function is not a call. It reads that the saved rows are still written and still read
+into `lastPlaybackState`, that `scResumeRestoredSong` still rebuilds the queue from it and
+still plays, and that the resume door is still wired. Release facts: the page and the
+shell cache are `91.3`, one `91.3` entry sits above 91.2 with no word the Play channel
+filters, the version is two numbers with no third, all ten inline scripts parse, this file
+carries the entry, and all four bundle manifests read `91.3`. `node dev/check-9100.cjs`
+still passes **41 assertions, 0 failed** - the two functions it drives are unchanged.
+
+**NOT CHECKED**: no phone. Nothing was opened in a browser for this one, so the empty
+Home bubble at boot is unverified on the glass; what is proven is that neither restore is
+called and that a press from outside still has its road.
+
+**BUNDLES**: `ota/update.zip` **1417669 bytes**, `ota-play/update.zip` **1417684 bytes**,
+both rebuilt to their fixed point, both `--check OK`, both carrying
+`APP_VERSION = '91.3'`. Page-only: no native change, so this arrives over the air and
+needs no new APK.
+
 ## 91.2 (December 11, 2026): a cleaner screen - nothing sits on the words
 
 **The owner's ask**, one line: "clean up some ui make the app more polished and nice".
