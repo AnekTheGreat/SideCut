@@ -166,6 +166,11 @@ console.log('\n2. The source row comes back paused as well');
       const sb = Object.assign({}, base, {
         Capacitor: { nativePromise() { return Promise.resolve(null); } },
         scWidgetResumeBusy: false,
+        // 91.4 - the page's own start time is part of the shipped rule now: a request
+        // must have been stamped AFTER the page started to be a press made now. This
+        // sandbox stands in for a page that has just booted, so the stamps below (all
+        // made before it) are the not-a-press case.
+        scPageBootAt: Date.now(),
         scResumePollStop() {},
         scResumePollStart() {},
         scKeySoundPlaying: () => false,
@@ -187,9 +192,13 @@ console.log('\n2. The source row comes back paused as well');
       run({ resume: true })
     ]).then(([old, fresh, unstamped]) => {
       ok('a request ten minutes old is dropped, not obeyed', old.length === 0, old.join(','));
-      ok('a request made a second ago is still a press, and is obeyed', fresh.length === 1, fresh.join(','));
-      ok('a build that sends no stamp is answered as before (no regression for an older APK)',
-        unstamped.length === 1, unstamped.join(','));
+      // Repinned by 91.5, for 91.4: that release stopped the boot from obeying a request
+      // that predates the page, so a stamp one second older than the page is refused, and
+      // so is a request with no stamp at all. The refusal is driven in full by 91.4's own
+      // gate (dev/check-9140.cjs); here it is only the neighbour's reading.
+      ok('a request stamped before this page started is not obeyed (91.4)', fresh.length === 0, fresh.join(','));
+      ok('a build that sends no stamp is not obeyed either (91.4)',
+        unstamped.length === 0, unstamped.join(','));
       const check = grab('scWidgetResumeCheck');
       ok('the age is read from the stamp the plugin sends', /var _resAt = Number\(res\.at\) \|\| 0;/.test(check));
       ok('and the window is the plugin\'s own two minutes',

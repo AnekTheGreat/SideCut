@@ -1,5 +1,50 @@
 # SideCut — repository memory
 
+## 91.5 (December 11, 2026): the last song stays quiet, and the app stops announcing it
+
+**The owner's ask**, one line, after 91.4: "I just wanted it to not play not to nor show".
+The play half was already done - 91.3 stopped the boot restores and 91.4 stopped the boot
+from obeying a stored resume request. The "show" half was still there: the one line that
+named the last song by itself was `toast('Picked back up on "..."')` inside
+`scResumeRestoredSong`, and it was on the screenshot from the boot.
+
+**THE LINE IS GONE; THE PRESS IS NOT.** `scResumeRestoredSong` still rebuilds the queue
+from the saved row, still puts the song on the element at the second it stopped, still
+plays it, still tells the phone (`mediaSetPlaybackState`, `pushWidgetState`) and still
+writes the `playing "<song>"` breadcrumb. Only the toast is removed, so the screen never
+names the last song unless one is picked on purpose. No rule was added, no window was
+widened, and nothing in the widget, the boot, the clock or the queue changed.
+
+**WHY THIS AND NOT SOMETHING NEW.** The release after 91.4 is exactly the kind of place
+that grows a fourth rule about stored requests. The owner's sentence was about what the
+app does and what it shows, not about a new mechanism, so the change is the removal of
+one call. 91.3's empty boot, 91.4's newer-than-the-page rule and 91.0's deliberate pause
+are all untouched and are still read by their own gates.
+
+**CHECKED**: `node dev/check-9150.cjs` **26 assertions, 0 failed**, the new gate. It cuts
+`scResumeRestoredSong` out of the page by name and brace and reads it: no `toast(` call
+anywhere in it, the `Picked back up` string gone from the page's live code, and the
+function still pressing play, still reporting `playing`, and still bumping
+`__scWidgetResumed`. It reads the boot block with the restore commented out and no call
+to the resume check, the 91.4 rule at the line where it sits, the two doors that still run
+it, and the release facts: page and shell cache `91.5`, one `91.5` entry above 91.4 with
+no word the Play channel filters, the version two numbers, all ten inline scripts parse,
+this file carries the entry, and all four bundle manifests read `91.5`.
+
+**NOT CHECKED**: no phone. Nothing was opened in a browser for this one: the change is
+the removal of one call, and what is proven is that the call is not there and that the
+press path around it is unchanged.
+
+**NEIGHBOURS**: 91.4's own gate now fails only its six release pins (page, cache, four
+bundles), 91.3's the same six, and 9100 **41 assertions, 0 failed** after two of its
+lines were repinned for 91.4's rule (a request stamped before the page is not obeyed; an
+unstamped one is not either) - the note is in the file.
+
+**BUNDLES**: `ota/update.zip` **1418139 bytes**, `ota-play/update.zip` **1418155 bytes**,
+both rebuilt to the fixed point, both `--check OK`, both carrying
+`APP_VERSION = '91.5'`. Page-only: no native change, so this arrives over the air and
+needs no new APK.
+
 ## 91.4 (December 11, 2026): the song starts on a press, never on a stored request
 
 **The owner's report**, over a screenshot of the app just opened: "Picked back up on
