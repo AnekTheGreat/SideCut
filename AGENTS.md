@@ -1,5 +1,76 @@
 # SideCut — repository memory
 
+## 91.2 (December 11, 2026): a cleaner screen - nothing sits on the words
+
+**The owner's ask**, one line: "clean up some ui make the app more polished and nice".
+No screenshot and no screen named, so the first thing this release did was **look**: the
+shipped page was opened in this sandbox's Chromium at a phone's own size (390x844) with a
+seeded song in the library, and the boxes were read off the page rather than guessed at.
+Three overlaps were there on the glass, and each one is a thing a person can see without
+knowing the code.
+
+**1. THE RAIL SAT ON TOP OF EVERY SHEET.** `#scShelfRail` - the floating column of tabs on
+the right edge (Playlists, Albums and the switch at its foot) - was `z-index:70`. Settings
+and the other panels are `modal-backdrop` at **60**, and the Discover popup is 70. So an
+open sheet had the two rail buttons floating over it, covering a row and its arrow: the
+Settings sheet's "Dynamic themes" row had a glyph and a coral disc sitting on its chevron.
+The rail is **55** now - still over the list (20), the player (20) and the dock (25), and
+under anything that opens on top of the page. The placement line the 85.3.17 gate pins is
+untouched; the layer is a rule of its own, and it has to be: the rail's CSS is ONE rule
+built from a list of string fragments, so a second selector put between two fragments
+lands inside that rule and breaks both. That mistake was made once here, seen in the
+browser (the rail kept its place but the sheet still had it on top), and fixed by putting
+the override after the block closes - and the gate now asserts the order, not just the
+number.
+
+**2. THE PLAY BUTTON COVERED THE SONG NAME.** On the Home "Now playing" bubble the round
+play button is absolute in the bottom-right corner (`bottom:10px; right:12px`) and the
+label ran under it: with nothing playing, "Nothing playing · Nothing yet" wrapped to a
+second line behind the button, so the last words were unreadable. The label keeps clear
+of the button's own width plus its margin now - the same treatment the stats bubble
+already gives its expand hint.
+
+**3. THE RAIL COVERED THE EMPTY ALBUMS SCREEN.** The rail is fixed on the right edge, and
+the empty Albums screen put its two buttons and its note at full width: the rail sat over
+the end of "Rebuild albums from my songs" and the last words of the note under it. The
+empty list, both buttons and the note stop short of the rail now (58px, the rail's own
+width plus its edge), and the note carries an id so that rule has something to hang on.
+
+**WHAT WAS NOT DONE.** No restyle, no new screen, no new setting, and nothing about the
+player, the lyrics, the queue, the video tab or the library's behaviour. The three fixes
+are spacing and one layer number. The Discover how-to block and the split Studio/Tools
+pill were looked at and left alone: the first is content the owner asked for, and the
+second is a shape the owner asked for by name in 80.0.4.
+
+**CHECKED**: `node dev/check-9120.cjs` **25 assertions, 0 failed**, the new gate. It reads
+the rail's placement line (still the one 85.3.17 pins), the override rule and its position
+after the block closes, the sheet's own 60, and that 55 sits between the dock and the
+sheet; the Now playing label rule, the button still in its corner and the bubble still
+carrying it; the three empty-state rules, the note's id and the two buttons still built
+where they were, the rebuild still asking before it rebuilds; and the release facts - the
+page and the shell cache are `91.2`, one `91.2` entry sits above 91.1, the version is two
+numbers with no third, all ten inline scripts parse, and the note names nothing the Play
+channel filters. Neighbours: 85317 **44**, 9110 **19/2**, 9100 **37/4**, 9080 **51/2** -
+every red line in those three is its own old version or bundle pin, which is what every
+historical gate in this tree does.
+
+**SEEN IN A BROWSER, ON THE SHIPPED PAGE.** At 390x844 with a seeded song: the Now playing
+bubble shows "Nothing playing · Nothing yet" on two lines with the play button beside it
+and no word under it; the empty Albums screen's two buttons and its note end clear of the
+rail; and the Settings sheet has **no rail on it at all** - the two floating buttons that
+were over "Dynamic themes" are gone while the sheet is open. That last one was checked
+twice: once with the override inside the rail's rule (still on top - the broken-rule
+mistake), and once with it after the block (gone).
+
+**NOT CHECKED**: no phone. The three screens were seen at one size in one browser, not on
+the owner's device, and no other sheet was opened - the fix is the rail's layer, so every
+sheet should behave the same, but only Settings was looked at.
+
+**BUNDLES**: `ota/update.zip` **1416990 bytes**, `ota-play/update.zip` **1417007 bytes**,
+both rebuilt to their fixed point, both `--check OK`, both carrying
+`APP_VERSION = '91.2'`. Page-only: no native change, so this arrives over the air and
+needs no new APK.
+
 ## 91.1 (December 11, 2026): the lyrics sheet hits every word, and the row stays lit
 
 **The owner's report**, one line: "lyrics should hit all of the words not just a few then

@@ -757,6 +757,13 @@
   .track .remove svg{ width:15px; height:15px; }
 
   .empty-list{ padding:50px 24px; text-align:center; color:var(--ink-dim); font-size:13.5px; }
+  /* 91.2 - THE RAIL FLOATS OVER THE LIST, SO AN EMPTY LIST STOPS SHORT OF IT. The
+     side rail is fixed on the right edge, and the empty Albums screen put its two
+     buttons and its note under it: the rail covered the end of "Rebuild albums from
+     my songs" and the last words of the note. Both keep clear of the rail now. */
+  #listPane .empty-list{ margin-right:58px; }
+  #listPane #albRebuildBtn, #listPane #albRestoreBtn{ width:calc(100% - 58px) !important; }
+  #albRestoreNote{ margin-right:58px; }
 
   input[type=file]{ display:none; }
 
@@ -2372,6 +2379,13 @@ body:not(.sc80-cloud) #homeBubbles .home-bubble[data-bubble="stats"]:is(.hb-size
 .home-bubble .hb-miniplay svg{ width:14px; height:14px; }
 .home-bubble .hb-miniplay svg path{ fill:currentColor; }
 .home-bubble .hb-miniplay.playing{ border-color:color-mix(in srgb, var(--gold) 50%, transparent); background:color-mix(in srgb, var(--gold) 22%, transparent); color:var(--gold); }
+/* 91.2 - THE PLAY BUTTON OWNS THE CORNER, SO THE NAME STOPS SHORT OF IT. On the
+   Now playing bubble the round play button sits in the bottom-right corner and the
+   label ran under it: "Nothing playing \u00b7 Nothing yet" wrapped to a second line
+   behind the button, so the last words were unreadable. The label keeps clear of
+   the button's own width plus its margin, the same way the stats bubble keeps
+   clear of its expand hint. */
+.home-bubble[data-bubble="nowplaying"] .hb-label{ padding-right:calc(46px * var(--hb-s, 1)); }
 .home-bubble.is-playing{ border-color:var(--coral); }
 .home-bubble.is-playing .hb-glow{ animation: sd-glow-pulse 6s ease-in-out infinite; }
 /* renderHome() rebuilds the grid from HTML on every update, which restarts the
@@ -21449,6 +21463,15 @@ function startLyricsAutoScroll(keepPos, noReset) {
       'background:color-mix(in srgb, var(--bg-raised) var(--scshelf-solid, 15%), transparent);',
       'border:1px solid color-mix(in srgb, var(--ink) 11%, transparent);',
       'box-shadow:0 8px 22px rgba(0,0,0,.26),inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent)}',
+      // 91.2 - THE RAIL STOPS AT A SHEET. The rail was z-index 70, above every
+      // sheet (Settings and the other panels are 60, the Discover popup 70), so an
+      // open sheet had two floating buttons sitting on top of it - over a row and
+      // its arrow. It is 55 now: still over the list, the player and the dock, and
+      // under anything that opens on top of the page. The rule above keeps the
+      // placement it has always had; this one only changes the layer. It is a rule
+      // of its own, after the block above closes - the entries in this list are the
+      // fragments of one rule, so a second selector inside it would break both.
+      '#scShelfRail.scShelfRailOn{z-index:55}',
       // Only the glyphs catch a tap: the gaps between them and the rail's own padding
       // pass the touch through to the song underneath, which is the row the owner is
       // reaching for nine times out of ten.
@@ -27093,7 +27116,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.1';
+  const APP_VERSION = '91.2';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27937,6 +27960,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.2', date: 'December 11, 2026', title: 'A cleaner screen: the rail stays out of the sheets, and nothing sits on the words', items: [
+      'The side rail of tabs (Playlists, Albums and the switch at its foot) no longer floats over an open sheet. It used to sit on top of Settings and the other panels, covering a row and its arrow.',
+      'On Home, the round play button on the Now playing bubble no longer covers the song name. The name stops short of the button instead of running under it.',
+      'On an empty Albums screen, the two buttons and the note under them now stop short of the side rail, so no word is hidden behind it.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
     { version: '91.1', date: 'December 11, 2026', title: 'Lyrics light every word of the line, and the line stays lit', items: [
       'The lyrics sheet marks every word of the line as it is sung, in order, and the words already sung keep their light until the next line comes. It used to light one word at a time and drop it again, so a line looked like it hit a couple of words and then moved on.',
       'A word the highlight stepped over - a fast line, two words on one beat - is shown as sung instead of staying dark, so no word in the line is ever skipped.',
@@ -38747,6 +38776,7 @@ function _fallbackCopy(text){
         _rbRestore.addEventListener('click', function(){ scOpenBackupImport(); });
         pane.appendChild(_rbRestore);
         const _rbNote = document.createElement('div');
+        _rbNote.id = 'albRestoreNote';
         _rbNote.style.cssText = 'font-size:11px; color:var(--ink-dim); margin-top:10px; line-height:1.55; text-align:center;';
         _rbNote.textContent = 'A backup .zip brings back the albums you actually had, with their songs in order. The tag rebuild is only an approximation.';
         pane.appendChild(_rbNote);
