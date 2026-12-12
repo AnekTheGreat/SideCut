@@ -1,5 +1,231 @@
 # SideCut — repository memory
 
+## 91.6.2 (December 12, 2026): the last song is on the player when the app opens, and it still does not play
+
+**The owner's ask**, one line over a screenshot of a fresh boot: "there should be the actual song
+here not nothin on boot it should be my recent song v91.6.2". The screenshot is 91.3's cost in
+one frame: the Now playing bubble reads "Nothing playing · SWITCHIN' LANES" - the app knows the
+song and shows it only as the recents hint under the bubble - the bar reads 0:00 / 0:00 with a
+bare disc, and the cover is the vinyl placeholder.
+
+**TWO ASKS THAT ARE NOT THE SAME.** 91.3 took the deck restore out of the boot because a boot
+that put the song back looked like a boot that picked the song back up; 91.0 had already made the
+pause deliberate. This report is the other end of it: an empty player on every launch. So the
+same `restorePlaybackState()` is called from the boot block again (right after the library read,
+where it used to be), and **the sound stays off**: it loads the saved queue and song, sets
+`npTitle` and `npArtist`, calls `updateNowPlayingArt`, `updateMediaSession` and
+`mediaSetPlaybackState('paused')`, marks `userPaused = true` - 91.0's rule, which the heartbeat,
+the platform-pause undo, the second look and the background-stall check all read - and calls
+`play()` nowhere. The clock comes back at the second it stopped, and the bar gets the song's own
+length once its metadata loads. Home follows the deck: its bubble takes the song from
+`queue[queueIndex]`, so it names that song instead of "Nothing playing".
+
+**ONE THING DID NOT COME BACK: THE TOAST.** The function ended with
+`toast('Tap play to pick back up on "<song>"')`, the twin of the sentence 91.5 removed from the
+resume door. A bar that names the song does not need a message that names it again; the pulse on
+the play button is the cue, and it stays.
+
+**WHAT DID NOT CHANGE.** 91.4's rule (a request stamped before this page is not a press on this
+page), the shelf's silent settle, the press doors, the widget, the queue, the lyrics, the Wrap and
+91.6.1's car metadata. A song with no audio saved still puts its queue back and nothing on the
+deck.
+
+**CHECKED**: `node dev/check-9162.cjs` **40 assertions, 0 failed**, the new gate. It reads the
+boot block where it sits (the call is live code, it is not a note, it follows the library read,
+and the 91.6.2 note above it says the sound stays off), then cuts the shipped
+`restorePlaybackState` out of the page by name and brace and DRIVES it against a fake deck and a
+fake bar: the saved queue and song come back, the deck gets the song's URL and is never asked to
+play, the bar is shown with the name and the artist, the cover is drawn, the phone is told the
+song and told it is paused, the library row is marked, `userPaused` is set, the clock reads the
+second it stopped (`0:45` of `3:28` through the function's own `loadedmetadata`), the element is
+asked for its header (`preload = 'metadata'` and one `load()`, which is what makes that length
+known - the deck only ever read a header for a song that had started, which is why a restored
+song's clock read 0:00 / 0:00), the seek line and the waveform are drawn, the button takes its pulse cue, the breadcrumb is written, and the
+function contains no `play()` and no `toast(`. A first launch, a saved song that is no longer in
+the library, and a saved song with no audio all load nothing and start nothing. Release facts:
+page and shell cache `91.6.2`, a `91.6.2` entry above 91.6.1, plain dotted version, all inline
+scripts parse, all four manifests read `91.6.2`.
+
+**NEIGHBOURS**: 8594 **113/0**, 9001 **75/0**, 9161 fails only its own release pins. 9130's first
+block was repinned with a note (it held the 91.3 decision that a boot calls neither restore; the
+shelf half is untouched and still asserted). 9100 had one line repinned with a note (the restore
+used to print "Tap play to pick back up"; the bar names the song now, and the cue is the pulse).
+Every red line left in 9130, 9160 and 9161 is its own old release pin or its own version-shape
+line, which is what every historical gate in this tree does.
+
+**NOT CHECKED**: no phone, and no real song - the bar was watched with a seeded WAV, not with the
+owner's library, and the clock and the length are the one part of this release that was only
+driven against fakes.
+
+**SEEN IN THE BROWSER, ON THE SHIPPED PAGE.** A playback row and a 2-second WAV were seeded in
+this sandbox's Chromium and the page was reloaded: the bar comes up on Home with
+**SWITCHIN LANES / Diljit Dosanjh** on it, the tray visible, the disc wearing the song's own
+cover blob, and the Now playing bubble reading the song instead of "Nothing playing" - which is
+the screenshot the owner sent, answered. The clock stayed at 0:00 / 0:00 there, and that is the
+browser, not the page: this Chromium never loads metadata for a blob-backed element
+(`networkState` 2, `readyState` 0, forever) while the same bytes decode to 2.0 s through
+`decodeAudioData`, so the length could not be watched on the glass. It is driven in the gate.
+
+**BUNDLES**: `ota/update.zip` **1422780 bytes**, `ota-play/update.zip` **1422796 bytes**, both
+rebuilt to the fixed point, both `--check OK`, both carrying `APP_VERSION = '91.6.2'`. Page-only:
+no native change, so this arrives over the air and needs no new APK.
+
+## 91.6.1 (December 12, 2026): the car shows the song, the artist and the cover
+
+**The owner's ask**, one line, after 91.6: "it should also show the the song name and artist
+name and track or album cover on my car v91.6.1".
+
+**A CAR READS ONE SESSION, AND IT WAS THE ONE WITH NOTHING IN IT.** A car screen, and a headset
+with a display, reads its title, its artist, its album, its length and its picture from the
+media session Android calls ACTIVE. This app has two sessions: the media-session plugin's (the
+notification in the shade, which the page has always fed) and `SideCutKeys`, the one 83.4.0
+created so a press always had a door. The second one declared play, pause, play/pause, stop,
+next and previous, set itself active on every state change, and was **never told what the song
+is** - it had no `setMetadata` call anywhere in it. A car that bound to it had an empty line and
+no cover while the phone's own notification was correct, which is the report exactly.
+
+**THE PAGE HANDS IT THE SONG.** New `scKeyMetaSend` and `scKeyMetaPush` in the page write the
+song to `window.SideCutKeys.meta(...)` as JSON: the name, the artist, the album (the track's own
+when it has one, `SideCut` otherwise), the length in seconds and the cover as a **data: URL** -
+the same one the widget already turns every cover into, so it is usually in hand; a blob is read
+with a `FileReader` and a remote cover is fetched, each cached on the song. The words go first in
+their own call and the picture follows, so the car's two lines are never held up by the cover.
+`mediaSetMetadata` calls it on every metadata push, which is also the stream's road
+(`scStreamPhoneTrack` now carries an album and a length for the same reason). The call is guarded
+by `typeof K.meta !== 'function'`, so **an APK older than this release skips it and changes in no
+way** - the page can ship ahead of the build.
+
+**THE APP'S OWN SESSION PUBLISHES IT.** `dev/sidecut-keys.java.txt` gained `meta(String json)` on
+the `FromPage` bridge and three methods: `meta` (read the JSON, keep it in statics), `decodeArt`
+(the data: URL through `Base64` and `BitmapFactory`, with an `inJustDecodeBounds` probe, an
+`inSampleSize` downscale, a 512 px square crop and a 4 M-character ceiling, so a big cover cannot
+hurt the car) and `apply` (one `MediaMetadata` with `METADATA_KEY_TITLE`, `ARTIST`, `ALBUM`,
+`ALBUM_ARTIST` and `DURATION`, and the bitmap on **both** `METADATA_KEY_ART` and
+`METADATA_KEY_ALBUM_ART`, because a car and the shade read different keys). The picture is kept,
+so a session Android rebuilds is told the song again from `attach` without asking the page. A
+cover that cannot be decoded leaves the last good one alone. Nothing about the keys changed:
+`acceptKey`, the six commands, the media-button receiver and the 300 ms de-dupe are untouched, and
+`state()` still keeps the session active. `dev/native-keys.py` was not changed - it copies the
+template - so the next build writes the class as it stands.
+
+**THIS IS A TWO-HALF RELEASE, AND THE NOTES SAY SO.** The page half arrives over the air, and the
+half that puts the song on the car's screen is Java: it shows up on the car after the new APK is
+installed. Nothing about the player, the queue, the lyrics, the Wrap, the widget or the library
+changed.
+
+**THE THIRD NUMBER.** 91.6.1 is an inner step of 91.6, which the comment at `APP_VERSION` allows
+(72.5.1 did the same): the updater compares numbers one at a time, so it reads 91.6.1 as newer
+than 91.6. It is **not** 91.7 because the release changes one thing and adds no feature.
+
+**CHECKED**: `node dev/check-9161.cjs` **44 assertions, 0 failed**, the new gate. It cuts
+`scKeyMetaSend` and `scKeyMetaPush` out of the page by name and brace and DRIVES them against a
+fake bridge: a library row arrives with its name, its artist, its album and its length in
+seconds; a row with no album names `SideCut`; a row with no cover sends no picture; a streamed row
+is read from `title` and its `dur`; a blob cover is read through a `FileReader` and sent as the
+song's own `data:image/png` URL, and kept on the song; a remote cover is fetched and sent the same
+way; the words leave before the picture in both the cached and the async case. An APK with no
+`meta` method is **skipped, not called** and cannot throw, a page with no bridge returns false and
+builds no payload, the push is the first thing `mediaSetMetadata` does, and the guard asks for the
+method rather than the object. It then reads the native template where it sits: the
+`@JavascriptInterface meta(String)` on `FromPage`, the five string/long metadata keys, the bitmap
+on both art keys, `setMetadata`, `Base64` + `inJustDecodeBounds` + `inSampleSize` + `ART_SIDE` +
+`ART_MAX_CHARS`, the re-apply in `attach`, the untouched six-command mapping, the session still
+kept active, and a brace balance. Release facts: page and shell cache `91.6.1`, a `91.6.1` entry
+above 91.6 whose title names the car, plain dotted version, all inline scripts parse, all four
+manifests read `91.6.1`.
+
+**NEIGHBOURS**: 8594 **113/0**, 9001 **75/0** unchanged. 9160 now fails five of its own release
+pins and its one version-shape line was repinned with a note in the file (a fix inside a release
+takes a third number; see 72.5.1). 9040, 9050, 9060, 9070, 9080, 9100, 9110, 9120, 9130, 9140 and
+9150 spell the two-number shape (`const APP_VERSION = '\d+.\d+';` or `^\d+.\d+$`) and now fail
+that one line as well as their own release pins - they pin their own release, and the rule the
+tree keeps is the one at `APP_VERSION`, not the one each gate copied. Nothing else in them is red.
+
+**NOT CHECKED**: no phone, no car, and no Android build - there is no JDK or Gradle here, so the
+Java was not compiled and the new APK was not made or installed. What is proven is what the page
+sends and what the template does with it; it is not proven that a particular head unit asks the
+app's own session for its metadata rather than the plugin's, and a song with no cover in the
+library still shows no picture, because none is invented for it.
+
+**BUNDLES**: `ota/update.zip` **1422213 bytes**, `ota-play/update.zip` **1422230 bytes**, both
+rebuilt to the fixed point, both `--check OK`, both carrying `APP_VERSION = '91.6.1'`. The page
+half is page-only; the car half is native and needs the next APK.
+
+## 91.6 (December 11, 2026): the lyrics wipe reaches the end of every word, and the Wrap tells a story
+
+**The owner's ask**, one line: "THE SIDECUT WRAP SHOULD BE BETTER, AND FIX THE LYRICS IT
+SHOULD NICE AND SMOOTH REACHING THE ENDS OF EVERY WORD AS AMAZING AS SPOTIFY ... JUST
+MAKE 1 PERMANENT SOLUTION".
+
+**THE LYRICS WERE STILL A SWITCH, NOT A WIPE.** 91.1 made the row fill and keep its gold,
+but a letter still became `lit` once per 50 ms poll. So the gold moved in steps of up to
+five letters, and a word whose own seconds ran past the poll that saw it - above all one
+the line change caught - was left part lit: the row switched away in the middle of a word,
+which is "not reaching the ends of every word".
+
+**ONE RUNNER OWNS THE ROW.** `scFillTimes` gives every letter of the sung word its own pair
+of seconds - the recording's letter timing when it has one (`scLetterTimes`), the letters'
+own weights when it does not - and the LAST pair always ends exactly on the word's own end.
+`scPaceWords` builds that plan (and keeps the 91.1 `current`/`sung` word marks, so the row
+fill and the stepped-over word are unchanged), `scSweepStart` hands it to a
+requestAnimationFrame runner, and `scSweepTick` writes each letter's own amount to the CSS
+variable `--lf` from the song clock - so the light crosses the letters continuously, at the
+screen's own rate, and it stands still when the sound is paused. The stylesheet paints the
+amount as a hard stop in a two-colour gradient clipped to the glyph
+(`-webkit-background-clip: text`), so a letter is a true left-to-right wipe, not a tint.
+`scLettersWipeOthers` fills the row that is leaving to its end before it is left behind and
+keeps that fill while the new row is sung; only older rows go back to the trough.
+
+**THE WRAP.** The sheet gained a progress line (`#wrapProgFill`), a card that slides up into
+place (`wrapCardIn`, off for `prefers-reduced-motion`), a swipe left/right that steps one
+card, a top-artist card that states its share of the year (`35% of everything you played in
+2026`), and a card for the artists you came back to. The year card now opens with the
+minutes, plays and days together instead of one sentence of filler. The card order the 85.9.4
+gate pins is untouched: the new artist list sits AFTER the five-song card, not before it.
+
+**WHAT WAS NOT DONE.** No new mode, setting or screen. The line timing, the per-song nudge,
+the word marks, the player, the queue, the library and the video tab are untouched; the Wrap
+still counts nothing new and sends nothing anywhere.
+
+**CHECKED**: `node dev/check-9160.cjs` **63 assertions, 0 failed**, the new gate. It cuts
+the shipped `scFillAt` and `scFillTimes` out of the page by name and brace and drives them:
+a word's pairs are in order, a letter is full exactly when the next one begins, the last pair
+ends on the word's own end (including a one-letter word and a sheet that timed a letter past
+it), every letter is dark at the word's start and full at its end in both the measured and
+the weighted case, the whole-word fill only grows and never jumps more than a fraction of a
+letter per 10 ms. It reads the pacer (it builds the plan and no longer lights letters from
+the poll), the runner (frame rate, paused, the 4 s stand-down), the stylesheet (the `--lf`
+gradient and both 91.1 rules), the row change that finishes what it leaves, and the Wrap:
+the progress element and its rule, the card animation and its reduced-motion off switch, the
+paint that sets the width, the swipe, the share sentence, the artist list and the data it
+needs. Release facts: page and shell cache `91.6`, a `91.6` entry above 91.5, the version two
+numbers, all inline scripts parse, and all four manifests read `91.6`.
+
+**SEEN IN THE BROWSER.** A probe built from the SHIPPED page (its stylesheet, `scFillAt`,
+`scFillTimes`) shows "sunroof" at 0.15 s (first letter gold, the rest dim), 0.55 s (the word
+half filled, letter by letter) and 1.00 s (every letter, the last one included); a four-word
+row at 3.85 s (three words full, the last filling) and at 4.00 s (the whole row gold). The
+Wrap was opened on the shipped page with a seeded year ledger: the year card reads its
+minutes, plays and days, the top-artist card reads 35% of the year, the artist list draws its
+four rows, the progress line grows a step per card and Back appears on the second card.
+
+**NOT CHECKED**: no phone, and no song listened to. The probe is the stylesheet and the two
+shipped timing functions, not the app's own 50 ms poll; it is not proven that a particular
+sheet's line stamps are right - a row stamped early still moves early, and that is the
+per-song nudge or a re-time, not this release.
+
+**NEIGHBOURS**: 9110's own gate now fails only its two release pins, 8594 **113 assertions,
+0 failed** (it had three red lines until the new artist card was moved after the pinned five
+card - same assertions, no repin), and 9160 is green. `dev/check-9001.cjs` had two lines
+pinned to the old inline `lit` toggle; they now assert the same seconds where they are used
+(`scFillTimes` -> `scSweepStart`) and pass **75/0**, with a note in the file. 9150, 9140 and
+9130 fail only their own release pins (6 each); 9100 **41/0**, 8592 **77/0**.
+
+**BUNDLES**: `ota/update.zip` **1421278 bytes**, `ota-play/update.zip` **1421294 bytes**,
+both rebuilt to the fixed point, both `--check OK`, both carrying
+`APP_VERSION = '91.6'`. Page-only: no native change, so this arrives over the air and
+needs no new APK.
+
 ## 91.5 (December 11, 2026): the last song stays quiet, and the app stops announcing it
 
 **The owner's ask**, one line, after 91.4: "I just wanted it to not play not to nor show".

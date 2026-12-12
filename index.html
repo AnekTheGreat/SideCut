@@ -1603,6 +1603,19 @@
 #wrapPrev{ flex:0 0 auto; background:rgba(255,255,255,0.1); color:#fff; }
 #wrapPrev[hidden]{ display:none; }
 #wrapNext{ flex:1 1 auto; background:var(--coral); color:var(--on-coral); }
+/* 91.6 - the wrap reads like a story. A line across the top says how far through you are,
+   each card slides up into place as it arrives, and a swipe moves one card forwards or
+   back the way a story does. The motion is off for a phone that asked for less of it. */
+#wrapProg{ flex:0 0 auto; height:3px; border-radius:2px; background:rgba(255,255,255,0.16); overflow:hidden; }
+#wrapProgFill{ height:100%; width:0; background:var(--coral); border-radius:2px; transition:width 0.3s cubic-bezier(0.22,0.61,0.36,1); }
+#wrapCard.wrap-in > *{ animation:wrapCardIn 0.4s cubic-bezier(0.22,0.61,0.36,1) both; }
+#wrapCard.wrap-in > *:nth-child(2){ animation-delay:0.05s; }
+#wrapCard.wrap-in > *:nth-child(3){ animation-delay:0.1s; }
+#wrapCard.wrap-in > *:nth-child(4){ animation-delay:0.15s; }
+#wrapCard.wrap-in > *:nth-child(5){ animation-delay:0.2s; }
+#wrapCard.wrap-in #wrapList .wrow{ animation:wrapCardIn 0.4s cubic-bezier(0.22,0.61,0.36,1) both; }
+@keyframes wrapCardIn{ from{ opacity:0; transform:translateY(16px); } to{ opacity:1; transform:translateY(0); } }
+@media (prefers-reduced-motion: reduce){ #wrapCard.wrap-in > *{ animation:none; } #wrapProgFill{ transition:none; } }
 /* the season card in Settings → Wrap */
 #settingsPaneWrap .wrap-card{ border:1px solid var(--line); border-radius:14px; padding:16px; background:rgba(255,255,255,0.03); }
 #settingsPaneWrap .wrap-lock{ font-size:11.5px; color:var(--ink-dim); line-height:1.5; margin-top:8px; }
@@ -5755,6 +5768,7 @@ html, body{ max-width:100%; overflow-x:hidden; }
       <div id="wrapBrand">SideCut Wrap</div>
       <button id="wrapClose" title="Close">✕</button>
     </div>
+    <div id="wrapProg"><div id="wrapProgFill"></div></div>
     <div id="wrapCard">
       <div id="wrapKicker"></div>
       <div id="wrapValue"></div>
@@ -6978,6 +6992,20 @@ html, body{ max-width:100%; overflow-x:hidden; }
     color: var(--gold);
     text-shadow: 0 0 8px color-mix(in srgb, var(--glow-a) 70%, transparent),
                  0 0 16px color-mix(in srgb, var(--glow-b) 45%, transparent);
+  }
+  /* 91.6 - THE FILL IS A WIPE, AND IT NEVER STOPS INSIDE A WORD. A letter used to be
+     either dark or gold - a class flipped once per 50 ms poll - so the gold moved in
+     steps and a word the row change caught was left part lit. Each letter draws its own
+     gold from where --lf says the singing is: one hard stop in a two-colour gradient,
+     clipped to the glyph, so the light crosses the letter continuously. The runner that
+     writes --lf (scSweepTick) runs at the screen's own frame rate and fills a word's last
+     letter exactly at that word's own end. */
+  #lyricsText.ll-on .lyric-word .lyric-letter{
+    background-image: linear-gradient(90deg, var(--gold) calc(var(--lf, 0) * 100%), var(--ink-dim) 0);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
   }
   #lyricsText.ll-on .lyric-word.current .lyric-letter{
     font-weight: 700;
@@ -11201,6 +11229,7 @@ function getApiHeaders() {
       yearDays: yearDays,
       yearTopSong: yearSongs[0] || null, yearTopSongs: yearSongs,
       yearTopArtist: yearArtists[0] || null, yearTopGenre: yearGenres[0] || null,
+      yearTopArtists: yearArtists.slice(0, 5),
       prev: scWrapPrevYear(year)
     };
   }
@@ -11220,7 +11249,10 @@ function getApiHeaders() {
       return out;
     }
     out.push({ kicker: 'SideCut Wrap ' + d.year, value: String(d.year), small: true,
-      label: 'Your listening this December, in the numbers this phone has kept.', note: since, list: null });
+      label: scWrapNum(d.yearMinutes) + (d.yearMinutes === 1 ? ' minute' : ' minutes') + ', '
+        + scWrapNum(d.yearPlays) + ' play' + (d.yearPlays === 1 ? '' : 's') + ', '
+        + scWrapNum(d.yearDays) + ' day' + (d.yearDays === 1 ? '' : 's') + ' of listening.',
+      note: since, list: null });
     out.push({ kicker: 'Minutes listened', value: scWrapNum(d.yearMinutes), small: false,
       label: d.yearMinutes === 1 ? 'minute of music' : 'minutes of music',
       note: 'From ' + scWrapNum(d.yearPlays) + ' play' + (d.yearPlays === 1 ? '' : 's') + ', each counted only once a song passed its halfway point.', list: null });
@@ -11244,8 +11276,12 @@ function getApiHeaders() {
         list: rows });
     }
     if(d.yearTopArtist){
+      // 91.6 - a play count says more when it is a share of the year.
+      var share = d.yearPlays ? Math.round((d.yearTopArtist.plays / d.yearPlays) * 100) : 0;
       out.push({ kicker: 'Your top artist', value: d.yearTopArtist.name, small: true,
-        label: scWrapNum(d.yearTopArtist.plays) + ' play' + (d.yearTopArtist.plays === 1 ? '' : 's') + ' - more than anyone else in the library.', note: '', list: null });
+        label: scWrapNum(d.yearTopArtist.plays) + ' play' + (d.yearTopArtist.plays === 1 ? '' : 's')
+          + (share > 0 ? ' - that is ' + share + '% of everything you played in ' + d.year + '.' : ' - more than anyone else in the library.'),
+        note: '', list: null });
     }
     if(d.yearTopSong){
       out.push({ kicker: 'Your most played song', value: d.yearTopSong.name, small: true,
@@ -11254,6 +11290,10 @@ function getApiHeaders() {
     if(d.yearTopSongs.length > 1){
       out.push({ kicker: 'The five you came back to', value: '', small: true, label: '', note: '',
         list: d.yearTopSongs.map(function(s){ return { left: s.name, sub: s.artist || '', right: scWrapNum(s.plays) + 'x' }; }) });
+    }
+    if(d.yearTopArtists && d.yearTopArtists.length > 1){
+      out.push({ kicker: 'The artists you came back to', value: '', small: true, label: '', note: '',
+        list: d.yearTopArtists.map(function(a){ return { left: a.name, sub: '', right: scWrapNum(a.plays) + 'x' }; }) });
     }
     if(d.yearTopGenre){
       out.push({ kicker: 'Your top genre', value: d.yearTopGenre.name, small: true,
@@ -11303,6 +11343,18 @@ function getApiHeaders() {
     var prev = $('wrapPrev'), next = $('wrapNext');
     if(prev) prev.hidden = scWrapAt === 0;
     if(next) next.textContent = scWrapAt >= scWrapDeck.length - 1 ? 'Done' : 'Next';
+    // 91.6 - how far through the story you are, and the card arriving instead of appearing.
+    var progFill = $('wrapProgFill');
+    if(progFill && progFill.style){
+      var frac = scWrapDeck.length ? ((scWrapAt + 1) / scWrapDeck.length) : 0;
+      progFill.style.width = Math.round(frac * 100) + '%';
+    }
+    var cardEl = $('wrapCard');
+    if(cardEl && cardEl.classList){
+      cardEl.classList.remove('wrap-in');
+      try{ void cardEl.offsetWidth; }catch(_eWreflow){}
+      cardEl.classList.add('wrap-in');
+    }
     try{ $('wrapCard').scrollTop = 0; }catch(_eWc){}
   }
 
@@ -11384,6 +11436,25 @@ function getApiHeaders() {
     on('wrapPrev', 'click', function(e){ e.preventDefault(); scWrapStep(-1); });
     on('wrapPlayBtn', 'click', function(e){ e.preventDefault(); scWrapOpen(); });
     on('wrapBackdrop', 'click', function(e){ if(e.target === $('wrapBackdrop')) scWrapClose(); });
+    // 91.6 - a swipe moves one card, the way a story moves. A drag that is mostly
+    // vertical is the card's own scroll, so it is left alone.
+    var stageEl = $('wrapStage');
+    if(stageEl && stageEl.addEventListener){
+      var swX = 0, swY = 0, swAt = 0;
+      stageEl.addEventListener('touchstart', function(e){
+        var t = e && e.touches && e.touches[0];
+        if(!t) return;
+        swX = t.clientX; swY = t.clientY; swAt = Date.now();
+      }, { passive: true });
+      stageEl.addEventListener('touchend', function(e){
+        var t = e && e.changedTouches && e.changedTouches[0];
+        if(!t) return;
+        var dx = t.clientX - swX, dy = t.clientY - swY;
+        if(!swAt || Date.now() - swAt > 900) return;
+        if(Math.abs(dx) < 46 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+        scWrapStep(dx < 0 ? 1 : -1);
+      }, { passive: true });
+    }
     // 90.0.2 - the December-only door is settled before anything can open it.
     try{ scWrapTabSync(); }catch(_eWrapTab){}
     document.addEventListener('keydown', function(e){
@@ -17426,20 +17497,35 @@ function startLyricsAutoScroll(keepPos, noReset) {
   }
   function clearLetters(wordEl){
     if(!wordEl || !wordEl.dataset || wordEl.dataset.letters !== '1') return;
-    var ls = wordEl.querySelectorAll('.lyric-letter.lit');
-    for(var i = 0; i < ls.length; i++) ls[i].classList.remove('lit');
+    var ls = wordEl.querySelectorAll('.lyric-letter');
+    for(var i = 0; i < ls.length; i++){
+      try{ if(ls[i].classList) ls[i].classList.remove('lit'); }catch(_eClearLit){}
+      // 91.6 - the wipe's own amount goes back to zero too, or a cleared letter would
+      // keep whatever gold the gradient was left holding.
+      try{ if(ls[i].style && ls[i].style.setProperty) ls[i].style.setProperty('--lf', '0'); }catch(_eClearLf){}
+    }
   }
   // 80.3.2 - with the fill kept, a sheet whose sung lines stayed gold would be a wall of gold
   // by the second verse. On a line change every other line goes back to the trough.
+  // 91.6 - THE ROW THAT JUST FINISHED IS FILLED TO ITS END BEFORE IT IS LEFT BEHIND, and
+  // it keeps that fill while the new row is sung. A word the line change cut in half is
+  // shown complete instead of dying part gold, which is what "not reaching the ends of
+  // every word" was. Older rows still go back to the trough, so the sheet is never a
+  // wall of gold.
   function scLettersWipeOthers(keepLine){
     try{
       var rows = document.querySelectorAll('#lyricsText .lyric-line');
+      var keepPrev = null;
+      try{
+        var pv = keepLine && keepLine.previousElementSibling;
+        if(pv && pv.classList && pv.classList.contains('lyric-line')) keepPrev = pv;
+      }catch(_eWpv){}
+      if(keepPrev) scSweepFinish(keepPrev);
       for(var i = 0; i < rows.length; i++){
-        if(!rows[i] || rows[i] === keepLine) continue;
+        if(!rows[i] || rows[i] === keepLine || rows[i] === keepPrev) continue;
         var ws = rows[i].querySelectorAll('.lyric-word');
         for(var j = 0; j < ws.length; j++){
           clearLetters(ws[j]);
-          // 91.1 - a finished row takes its fill with it.
           if(ws[j].classList) ws[j].classList.remove('sung');
         }
       }
@@ -17932,6 +18018,126 @@ function startLyricsAutoScroll(keepPos, noReset) {
     if(isFinite(next) && next > from + 0.04 && next - from < span) span = next - from;
     return from + Math.max(0.04, span);
   }
+  // ─── 91.6 - THE FILL IS ONE CONTINUOUS WIPE, AND EVERY WORD REACHES ITS END ───
+  // The gold used to arrive as a `lit` class on each letter, once per 50 ms poll: the
+  // light moved in steps of up to five letters, and a word whose own seconds ran past
+  // the poll that saw it was left part lit - and a row that changed mid-word lost the
+  // rest of it. The pacer now hands the row to one runner. Every letter of the sung word
+  // is given a pair of seconds, the letters before it are full, the ones after it are
+  // empty, and a requestAnimationFrame runner fills each letter from those seconds. The
+  // wipe is then continuous, at the screen's own rate, and a word's last letter is full
+  // exactly when that word's singing ends.
+  function scSweepNow(){
+    try{ return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+    catch(_eSn){ return Date.now(); }
+  }
+  function scSweepNext(fn){
+    try{ if(typeof requestAnimationFrame === 'function'){ requestAnimationFrame(fn); return true; } }catch(_eRa){}
+    try{ setTimeout(fn, 16); return true; }catch(_eRs){}
+    return false;
+  }
+  // How much of a letter the singing has crossed: 0 at its start, 1 at its end, clamped.
+  function scFillAt(t, t0, t1){
+    var a = Number(t0) || 0, b = Number(t1) || 0;
+    if(!(b > a)) b = a + 0.04;
+    var v = (Number(t) - a) / (b - a);
+    if(!isFinite(v)) return 0;
+    return Math.max(0, Math.min(1, v));
+  }
+  // ONE PAIR OF SECONDS PER LETTER. `times` is the recording's own letter timing
+  // (scLetterTimes); without it the word is shared by its letters' own weights across
+  // [from, to]. The LAST pair always ends on the word's end, so no word can stop short.
+  function scFillTimes(times, fromSec, toSec, weights){
+    var from = Number(fromSec) || 0, to = Number(toSec) || 0;
+    if(!(to > from)) to = from + 0.05;
+    var n = (weights && weights.length) ? weights.length : ((times && times.length) ? times.length : 0);
+    var out = [], i;
+    if(!n) return out;
+    if(times && times.length >= n){
+      for(i = 0; i < n; i++){
+        var s0 = Math.max(from, Math.min(to, Number(times[i]) || from));
+        var e0 = (i + 1 < n) ? Math.max(s0, Math.min(to, Number(times[i + 1]) || to)) : to;
+        if(i && s0 < out[i - 1].t0) s0 = out[i - 1].t0;
+        out.push({ t0: s0, t1: Math.max(s0, e0) });
+      }
+    } else {
+      var tot = 0, acc = 0;
+      for(i = 0; i < n; i++){ tot += Math.max(0.1, Number(weights && weights[i]) || 1); }
+      for(i = 0; i < n; i++){
+        var w = Math.max(0.1, Number(weights && weights[i]) || 1);
+        var a0 = from + (acc / tot) * (to - from);
+        acc += w;
+        var b0 = from + (acc / tot) * (to - from);
+        out.push({ t0: a0, t1: Math.max(a0 + 0.02, b0) });
+      }
+    }
+    // Every pair inside the word, and the last one ending on the word's own end: the last
+    // letter is full exactly when the word has been sung. A sheet that timed a letter past
+    // its word's end is pulled back inside it rather than being allowed to finish late.
+    for(i = 0; i < n; i++){
+      if(out[i].t0 < from) out[i].t0 = from;
+      if(out[i].t0 > to) out[i].t0 = to;
+      if(i && out[i].t0 < out[i - 1].t0) out[i].t0 = out[i - 1].t0;
+      if(out[i].t1 > to) out[i].t1 = to;
+      if(out[i].t1 < out[i].t0) out[i].t1 = out[i].t0;
+    }
+    out[n - 1].t1 = to;
+    if(out[n - 1].t0 >= to) out[n - 1].t0 = Math.max(from, to - 0.02);
+    return out;
+  }
+  function scSweepFill(el, v){
+    if(!el) return;
+    var f = Math.max(0, Math.min(1, Number(v) || 0));
+    try{ if(el.style && el.style.setProperty) el.style.setProperty('--lf', f.toFixed(3)); }catch(_eSf){}
+    try{
+      if(!el.classList) return;
+      if(f >= 0.999){ if(!el.classList.contains('lit')) el.classList.add('lit'); }
+      else if(el.classList.contains('lit')) el.classList.remove('lit');
+    }catch(_eSfl){}
+  }
+  function scSweepAll(ls, v){
+    if(!ls) return;
+    for(var i = 0; i < ls.length; i++) scSweepFill(ls[i], v);
+  }
+  // The row that leaves is completed, so the eye never sees a word cut in half.
+  function scSweepFinish(lineEl){
+    try{
+      var ws = lineEl ? lineEl.querySelectorAll('.lyric-word') : [];
+      for(var i = 0; i < ws.length; i++){
+        var ls = ws[i].querySelectorAll('.lyric-letter');
+        scSweepAll(ls, 1);
+      }
+    }catch(_eSfi){}
+  }
+  function scSweepPlaying(){
+    try{
+      var a = (typeof activeAudio === 'function') ? activeAudio() : null;
+      if(a && !a.paused && !a.ended) return true;
+      var s = (typeof scStreamState !== 'undefined' && scStreamState && scStreamState.audio) ? scStreamState.audio : null;
+      if(s && !s.paused) return true;
+    }catch(_eSp){}
+    return false;
+  }
+  var scSweepPlan = null, scSweepRun = false;
+  function scSweepStart(plan){
+    scSweepPlan = plan;
+    if(scSweepRun) return;
+    scSweepRun = scSweepNext(scSweepTick);
+  }
+  function scSweepTick(){
+    var p = scSweepPlan;
+    if(!p || !p.letters || !p.letters.length){ scSweepRun = false; return; }
+    var age = scSweepNow() - p.at;
+    if(age > 4000){ scSweepRun = false; return; }   // the poll stopped: nothing to paint
+    var t = p.time + (p.playing ? age / 1000 : 0);
+    for(var i = 0; i < p.letters.length; i++){
+      var L = p.letters[i];
+      if(!L || !L.el) continue;
+      scSweepFill(L.el, scFillAt(t, L.t0, L.t1));
+    }
+    scSweepRun = scSweepNext(scSweepTick);
+  }
+
   function scPaceWords(lineEl, fromSec, toSec, nowSec){
     if(!lineEl) return;
     const words = scEnsureWordSpans(lineEl);
@@ -18056,55 +18262,34 @@ function startLyricsAutoScroll(keepPos, noReset) {
     // on. Every other word is wiped back to the trough first, so changing words
     // does not leave a trail of half-lit letters behind it.
     if(lettersOn()){
-      // 80.3.2 - (b) A LINE THAT FILLS. Letter mode used to light only the word being sung
-      // and wipe every other word on every frame, so the sheet was one word flashing in
-      // place with nothing lit between two words. A word the singer has passed keeps every
-      // letter lit, the sung word sweeps, later words stay dark: the line fills left to
-      // right and a late poll cannot take the fill away. 73.4.4 holds - nothing is left
-      // DIMMED behind the light and no gold travels along the sheet.
+      // 80.3.2 - (b) A LINE THAT FILLS. A word the singer has passed is full, the sung
+      // word sweeps, later words stay dark: the line fills left to right. 91.6 - the
+      // sweep is the runner's now (see scFillTimes): every letter of the sung word gets
+      // its own pair of seconds, so the wipe is continuous and the word is full at its
+      // own end, not at whichever 50 ms poll happened to land on it.
+      const plan = { at: scSweepNow(), time: Number(nowSec) || 0, playing: scSweepPlaying(), letters: [] };
       words.forEach(function(w, wi){
-        if(wi > litIdx){
-          clearLetters(w);
-          return;
-        }
         const span = Math.max(0.05, litTo - litFrom);
-        const frac = Math.max(0, Math.min(1, (nowSec - litFrom) / span));
-        // 72.8.1 - the letters are PACED, not counted: each takes the share of the word its
-        // own width deserves, and the glow the CSS applies gets the same window.
         const ls = scEnsureLetterSpans(w, (span * 1000) / Math.max(1, (w.textContent || '').length));
         if(!ls.length) return;
-        if(wi < litIdx){
-          // Sung already: the fill stays. Only letters that are not lit are touched, so a
-          // finished word never re-runs a transition and never flickers.
-          for(let li = 0; li < ls.length; li++){
-            if(!ls[li].classList.contains('lit')) ls[li].classList.add('lit');
-          }
-          return;
-        }
-                // 90.0.1 - EVERY LETTER HAS ITS OWN SECOND NOW (scLetterTimes): the vowel of the
-        // syllable being sung on the syllable's own beat, the consonants in front of it
-        // just before, the ones after it falling away inside it. The weighted share is
-        // kept as the fallback for a word the syllable model cannot read.
+        if(wi > litIdx){ scSweepAll(ls, 0); return; }
+        if(wi < litIdx){ scSweepAll(ls, 1); return; }
+        // 90.0.1 - EVERY LETTER HAS ITS OWN SECOND: the vowel of the syllable being sung
+        // on the syllable's own beat, the consonants in front of it just before, the ones
+        // after it falling away inside it. The weighted share is the fallback.
         var envNow = null;
         try{ if(scWordEnv && scWordEnv.id === scWordTrackId()) envNow = scWordEnv; }catch(_eEnvNow){ envNow = null; }
         var ltimes = scLetterTimes(w.textContent || '', litFrom, litTo, envNow && envNow.env, envNow && envNow.hop);
-        if(ltimes && ltimes.length === ls.length){
-          for(let li = 0; li < ls.length; li++) ls[li].classList.toggle('lit', (nowSec + 0.02) >= ltimes[li]);
-        } else {
-        const wts = [];
-        let wTotal2 = 0;
-        for(let lw = 0; lw < ls.length; lw++) {
-          const wt2 = scLetterWeight(ls[lw].textContent || '');
-          wts[lw] = wt2; wTotal2 += wt2;
-        }
-        let acc2 = 0, upto = ls.length;
-        for(let li = 0; li < ls.length; li++) {
-          acc2 += wts[li] / wTotal2;
-          if(frac < acc2){ upto = li + 1; break; }
-        }
-        for(let li = 0; li < ls.length; li++) ls[li].classList.toggle('lit', li < upto);
+        var wts = [];
+        for(let lw = 0; lw < ls.length; lw++) wts[lw] = scLetterWeight(ls[lw].textContent || '');
+        var pairs = scFillTimes(ltimes, litFrom, litTo, wts);
+        for(let li = 0; li < ls.length; li++){
+          var pr = pairs[li] || { t0: litFrom, t1: litTo };
+          plan.letters.push({ el: ls[li], t0: pr.t0, t1: pr.t1 });
+          scSweepFill(ls[li], scFillAt(nowSec, pr.t0, pr.t1));
         }
       });
+      scSweepStart(plan);
     } else {
       words.forEach(clearLetters);
     }
@@ -19910,6 +20095,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
       id: 'sc-stream-' + String(scStreamState.curId || ''),
       name: String(t.title || 'Streaming'),
       artist: String(t.artist || 'Streaming'),
+      // 91.6.1 - the car asks for an album and a length as well as the picture.
+      album: String(t.album || 'SideCut'),
+      dur: Math.max(0, Number(t.dur) || 0),
       artUrl: scStreamThumb(t),
       stream: true
     };
@@ -27118,7 +27306,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.5';
+  const APP_VERSION = '91.6.2';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27962,6 +28150,23 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.6.2', date: 'December 12, 2026', title: 'Your last song is on the player when the app opens', items: [
+      'Opening the app puts your last song back on the player: its name, its artist, its cover and the time it stopped at. It used to open on an empty player - 0:00, no cover, nothing named.',
+      'The song does not start by itself. The pause is on purpose, and the play button pulses so you know where to press. A press on the player, the lock screen, the notification or your earbuds starts it.',
+      'Home names it too: the Now playing bubble shows that song instead of "Nothing playing".',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
+    { version: '91.6.1', date: 'December 12, 2026', title: 'Your car shows the song, the artist and the cover', items: [
+      'The car screen shows the song name, the artist name and the cover now. It used to show nothing, because the player the app owns told the phone what time it was at and which buttons it answers, and never what the song is.',
+      'A song with a cover in the app sends that cover to the car. A song with no cover shows no picture - no stranger\u2019s cover is invented for it.',
+      'This release has two halves. The page half arrives over the air. The half that puts the song on the car\u2019s screen is inside the app build, so it shows up on the car after you install the new APK.',
+    ] },
+    { version: '91.6', date: 'December 11, 2026', title: 'Lyrics fill every word smoothly, and the Wrap reads like a story', items: [
+      'The lyrics highlight is a smooth wipe now. The light crosses each letter continuously, at the speed of the screen, and the last letter of every word is full exactly when that word ends - so no word is left half lit.',
+      'A line you have finished keeps its fill until the next line is done, so every row is seen complete instead of switching away in the middle of a word.',
+      'SideCut Wrap has a progress line across the top, each card slides into place, and you can swipe left or right through it. It also has a card for the artists you came back to, and your top artist card now says what share of the year it took.',
+      'This one is the page, so it arrives over the air - no new APK needed.'
+    ] },
     { version: '91.5', date: 'December 11, 2026', title: 'The last song stays quiet, and the app stops announcing it', items: [
       'Opening the app starts nothing, and it now also says nothing about the song you played last. The "Picked back up on ..." message is gone from the screen.',
       'The app still remembers where you stopped. A press on the player, the lock screen, the notification or your earbuds picks the last song up from that point, with no message about it.',
@@ -46717,14 +46922,66 @@ function _fallbackCopy(text){
   window.__scWidgetOnTrack = function(t){
     try{ if(t){ widgetTrackSeq++; widgetTrack = t; pushWidgetState(t, widgetPlaying); } }catch(e){}
   };
+  // 91.6.1 - THE CAR SHOWS THE SONG, NOT A BLANK LINE.
+  //
+  // A car screen, and a headset with a display, reads what it shows from the one media
+  // session Android calls ACTIVE: its title, its artist, its album, its length and its
+  // picture. This app owns a session of its own - SideCutKeys, the one 83.4.0 gave the
+  // earbuds so a press always had a door - and that session declared play, pause, next and
+  // previous and NOTHING ELSE. It was never told what the song is, so a car that bound to
+  // it had an empty line and no cover while the phone's own notification was right.
+  //
+  // The page hands it the song now: the name, the artist, the album, the length in seconds
+  // and the cover as a data: URL (a blob: means nothing outside this window, and the
+  // widget already turns every cover into that same data: URL, so it is usually in hand).
+  // The words go first and the picture follows, so the car's two lines are right even
+  // while the cover is still being read. An APK built before this release has no `meta`
+  // method, the call is skipped, and nothing changes for it.
+  function scKeyMetaSend(t, art){
+    var K = window.SideCutKeys;
+    if(!K || typeof K.meta !== 'function' || !t) return false;
+    var payload = {
+      title: String(t.name || t.title || 'SideCut'),
+      artist: String(t.artist || ''),
+      album: String(t.album || 'SideCut'),
+      dur: Math.max(0, Number(t.duration || t.dur || 0)) || 0,
+      art: art ? String(art) : ''
+    };
+    try{ K.meta(JSON.stringify(payload)); return true; }catch(_eKmSend){ return false; }
+  }
+  function scKeyMetaPush(t){
+    var K = window.SideCutKeys;
+    if(!K || typeof K.meta !== 'function' || !t) return false;
+    // The words first: the car's line never waits for the picture.
+    scKeyMetaSend(t, '');
+    try{
+      if(t._artDataUrl){ scKeyMetaSend(t, t._artDataUrl); return true; }
+      if(t.artBlob){
+        var fr = new FileReader();
+        fr.onload = function(){ try{ t._artDataUrl = String(fr.result || ''); }catch(_eKmBlob){} scKeyMetaSend(t, t._artDataUrl || ''); };
+        fr.onerror = function(){};
+        fr.readAsDataURL(t.artBlob);
+        return true;
+      }
+      if(t.artUrl && /^https?:/i.test(t.artUrl)){
+        fetch(t.artUrl).then(function(r){ return r.ok ? r.blob() : Promise.reject(); })
+          .then(function(b){ return new Promise(function(res, rej){ var f2 = new FileReader(); f2.onload = function(){ res(String(f2.result || '')); }; f2.onerror = rej; f2.readAsDataURL(b); }); })
+          .then(function(url){ try{ t._artDataUrl = url; scKeyMetaSend(t, url); }catch(_eKmUrl){} })
+          .catch(function(){});
+        return true;
+      }
+    }catch(_eKmArt){}
+    return true;
+  }
   function mediaSetMetadata(t){
+    try{ scKeyMetaPush(t); }catch(_eKmMeta){}
     try{ widgetTrackSeq++; widgetTrack = t; pushWidgetState(t, widgetPlaying); }catch(e){}
     if(capMediaSessionActive && capPluginUsable){
       // This call is what makes the notification/lock-screen card appear in the
       // Play build. blob: URLs are meaningless outside the WebView's JS context,
       // so for imported files convert the embedded art blob to a data: URL
       // (cached on the track) — otherwise the card would show with no cover art.
-      const push = (artwork) => capQuiet(capMediaSessionActive.setMetadata({ title: t.name, artist: t.artist, album: 'SideCut', artwork }));
+      const push = (artwork) => capQuiet(capMediaSessionActive.setMetadata({ title: t.name, artist: t.artist, album: String(t.album || 'SideCut'), artwork }));
       if(t.artBlob){
         try{
           const artType = t.artBlob.type || 'image/jpeg';
@@ -46742,7 +46999,7 @@ function _fallbackCopy(text){
     } else if('mediaSession' in navigator){
       const artType = (t.artBlob && t.artBlob.type) || 'image/jpeg';
       const artwork = t.artUrl ? [{ src: t.artUrl, sizes: '512x512', type: artType }] : [];
-      try{ navigator.mediaSession.metadata = new MediaMetadata({ title: t.name, artist: t.artist, album: 'SideCut', artwork }); }catch(e){}
+      try{ navigator.mediaSession.metadata = new MediaMetadata({ title: t.name, artist: t.artist, album: String(t.album || 'SideCut'), artwork }); }catch(e){}
     }
   }
   function mediaSetPlaybackState(state){
@@ -47487,7 +47744,7 @@ function _fallbackCopy(text){
       navigator.mediaSession.metadata = new MediaMetadata({
         title: t.name,
         artist: t.artist,
-        album: 'SideCut',
+        album: String(t.album || 'SideCut'),
         artwork,
       });
     }
@@ -54461,18 +54718,19 @@ function _fallbackCopy(text){
         // on the import paths) — NOT on every boot/refresh. Re-running the whole
         // library clean on every load was churning the DB + toasts every reload.
         toast(`Welcome back — ${allTracks.length} track${allTracks.length===1?'':'s'} loaded`);
-        // 91.3 - A BOOT DOES NOT PICK THE LAST SONG BACK UP.
+        // 91.6.2 - THE LAST SONG IS BACK ON THE DECK, AND IT STILL DOES NOT PLAY.
         //
-        // "When I boot the app it shouldn't pick back up on my last played song." The
-        // restore below used to load the saved song on the deck, paused, with a "Tap play
-        // to pick back up" cue. 91.0 made that pause deliberate; the owner does not want
-        // the song back at all. It is not called now, so a boot lands on an empty player
-        // and Home says nothing is playing. What was saved is still read into
-        // `lastPlaybackState` (see loadFromDB) and still written on every play, so a press
-        // from the widget, the lock screen or the earbuds can still resume it - that is a
-        // press, not the boot doing it. The function itself is kept because a historical
-        // gate drives it; nothing in the boot path calls it.
-        // restorePlaybackState();   (deliberately off - see above)
+        // 91.3 took this call away because a boot that put the song back looked like a boot
+        // that picked the song back up. The owner has now seen the other end of it: the bar
+        // was empty on every launch - 0:00 / 0:00, no cover, nothing named - while the app
+        // knew perfectly well which song it was. The song, its artist, its cover, its length
+        // and the second it stopped at are loaded again. What is NOT back is the sound:
+        // restorePlaybackState marks the pause as chosen (91.0) and calls play() nowhere, so
+        // a boot is silent until a press - the play button, the lock screen, the shade, the
+        // earbuds, the widget. The cue is a pulse on the play button, not a toast naming the
+        // song (91.5's rule, kept).
+        try{ restorePlaybackState(); }catch(_eRestore){}
+        try{ scBootT('boot: last song back on the deck (paused)'); }catch(_eRestoreT){}
         // 91.4 - AND A REQUEST FROM BEFORE THIS PAGE IS NOT A PRESS ON THIS PAGE.
         //
         // The four asks that used to run here (700 ms to 8 s) read whatever resume
@@ -54602,6 +54860,12 @@ function _fallbackCopy(text){
 
     const a = activeAudio();
     a.src = track.url;
+    // 91.6.2 - ASK FOR THE LENGTH, NOT FOR THE SOUND. The deck's element only ever read a
+    // song's header once that song had started, so a restored song showed its name while its
+    // clock read 0:00 / 0:00 - the length was never fetched. `preload = 'metadata'` asks for the
+    // header and never starts playback; the `load()` that goes with it is called below, after
+    // the listener that paints the saved second and the song's own length exists.
+    try{ a.preload = 'metadata'; }catch(_ePreload){}
     a.playbackRate = playbackSpeed * (typeof window.__scStudioRate === 'function' ? window.__scStudioRate() : 1);
     applyNormalizedGain(track, activeIdx, { skipMeasure: true }); applyEQ(track, activeIdx);
     const resumeAt = state.currentTime || 0;
@@ -54613,6 +54877,10 @@ function _fallbackCopy(text){
       $('totalTime').textContent = fmtTime(a.duration || 0);
       a.removeEventListener('loadedmetadata', onMeta);
     }, { once: true });
+    // 91.6.2 - and now ask for the header, with the listener in place: a song read from the
+    // phone's own storage can answer instantly, and a load started before the listener was
+    // attached would have painted nothing.
+    try{ a.load(); }catch(_ePreload2){}
 
     // Paused on purpose — mobile browsers block autoplay without a tap anyway.
     $('nowPlaying').style.display = 'flex';
@@ -54640,8 +54908,11 @@ function _fallbackCopy(text){
     // widget press and picking another song all start it - which is the manual resume.
     userPaused = true;
     try{ scGhostStep('boot -> restored "' + track.name + '" paused, waiting for a press'); }catch(_eBootStep){}
+    // 91.6.2 - the song is ON the screen now, so it does not also announce itself. 91.5 took
+    // the toast out of the resume door for the same reason: a bar that names the song and a
+    // message that names it again is one naming too many. The pulse on the play button is
+    // the cue, and it stays.
     $('playPauseBtn').classList.add('pulse-cue');
-    toast(`Tap play to pick back up on "${track.name}"`, 3500);
   }
 
   // ---------------- PWA: register service worker so this can be installed ----------------

@@ -163,9 +163,15 @@ console.log('\n3. The sheet always lights letter by letter');
 {
   const pace = grab('scPaceWords');
   ok('the pacer asks for each letter\'s own second', /scLetterTimes\(w\.textContent/.test(pace));
-  ok('...and lights a letter when that second arrives', /nowSec \+ 0\.02\) >= ltimes\[li\]/.test(pace));
+  // 91.6 - THE POLL NO LONGER FLIPS A `lit` CLASS. The letters' own seconds are still
+  // what decides when each one lights, but they are handed to the frame runner
+  // (scFillTimes -> scSweepStart, drawn by scSweepTick) instead of being compared in the
+  // 50 ms poll: the light then crosses the letter continuously. Same seconds, same
+  // weighted fallback - asserted where they are now.
+  ok('...and fills each letter from its own second',
+    /scFillTimes\(ltimes, litFrom, litTo, wts\)/.test(pace) && /scSweepStart\(plan\)/.test(pace));
   ok('...keeping the weighted share for a word it cannot read',
-    /const wts = \[\];/.test(pace) && /scLetterWeight\(ls\[lw\]\.textContent/.test(pace));
+    /var wts = \[\];/.test(pace) && /scLetterWeight\(ls\[lw\]\.textContent/.test(pace));
   ok('...using this song\'s measured envelope when it has one',
     /scWordEnv\.id === scWordTrackId\(\)/.test(pace));
 

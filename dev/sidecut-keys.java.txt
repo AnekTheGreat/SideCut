@@ -2,12 +2,18 @@ package __PKG__;
 
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.util.Base64;
 import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+
+import org.json.JSONObject;
 
 /**
  * 83.4.0 - THE APP ITSELF ANSWERS THE EARBUDS.
@@ -144,6 +150,9 @@ public final class SideCutKeys {
             // Re-attaching on a resume must not overwrite the state the page reported.
             if (fresh) state("paused");
             else state(lastState);
+            // 91.6.1 - a session rebuilt while the app lives is told the song again, so the
+            // car never falls back to a blank line after a configuration change.
+            if (metaTitle.length() > 0) apply();
         } catch (Exception ignored) { }
     }
 
@@ -179,6 +188,105 @@ public final class SideCutKeys {
      * swallows the event), false for anything else, so volume and back are never
      * eaten by a window that happens to be focused.
      */
+    /**
+     * 91.6.1 - WHAT THE CAR SHOWS.
+     *
+     * A car screen, and a headset with a display, reads the title, the artist, the album,
+     * the length and the cover from the session Android calls active - and this is the one
+     * session the app owns. It has always declared play, pause, next and previous and has
+     * never been told what the song is, so a car bound to it had an empty line and no cover
+     * while the phone's own notification was right. The page hands the song over as JSON
+     * (SideCutKeys.meta, below); the cover arrives as a data: URL and is decoded here, once,
+     * BOUNDED, and kept, so a session Android rebuilds is told again without asking the page.
+     */
+    private static String metaTitle = "";
+    private static String metaArtist = "";
+    private static String metaAlbum = "";
+    private static long metaDurMs = 0;
+    private static Bitmap metaArt = null;
+    /** The cover text the kept bitmap came from, so the same picture is decoded once. */
+    private static String metaArtSrc = "";
+    /** A cover is a square of this side at most, and a decode never reads more text than this. */
+    private static final int ART_SIDE = 512;
+    private static final int ART_MAX_CHARS = 4000000;
+
+    /** The song, its artist, its album, its length in seconds, and its cover as a data: URL. */
+    public static void meta(String json) {
+        if (json == null) return;
+        try {
+            JSONObject j = new JSONObject(json);
+            String title = j.optString("title", "");
+            if (title.length() > 0) metaTitle = title;
+            metaArtist = j.optString("artist", "");
+            String album = j.optString("album", "");
+            if (album.length() > 0) metaAlbum = album;
+            double dur = j.optDouble("dur", 0);
+            if (dur > 0 && !Double.isNaN(dur) && !Double.isInfinite(dur)) {
+                metaDurMs = Math.max(0L, (long) (dur * 1000.0));
+            }
+            String art = j.optString("art", "");
+            if (art.length() > 0 && !art.equals(metaArtSrc)) {
+                Bitmap b = decodeArt(art);
+                // A cover that cannot be read leaves the last good one alone: a blank
+                // rectangle on the car is worse than the previous song's picture.
+                if (b != null) {
+                    metaArt = b;
+                    metaArtSrc = art;
+                }
+            }
+        } catch (Exception ignored) { }
+        apply();
+    }
+
+    /** A data: URL from the page, sampled down to ART_SIDE so a big cover cannot hurt the car. */
+    private static Bitmap decodeArt(String dataUrl) {
+        try {
+            if (dataUrl == null || dataUrl.length() < 32 || dataUrl.length() > ART_MAX_CHARS) return null;
+            int comma = dataUrl.indexOf(',');
+            if (comma < 0 || comma + 1 >= dataUrl.length()) return null;
+            if (dataUrl.substring(0, comma).toLowerCase().indexOf("base64") < 0) return null;
+            byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
+            if (bytes == null || bytes.length == 0) return null;
+            BitmapFactory.Options probe = new BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, probe);
+            int sample = 1;
+            while (probe.outWidth > 0 && (probe.outWidth / sample) > ART_SIDE * 2) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            if (decoded == null) return null;
+            int w = decoded.getWidth(), h = decoded.getHeight();
+            if (w <= 0 || h <= 0) return null;
+            if (w <= ART_SIDE && h <= ART_SIDE) return decoded;
+            int side = Math.min(w, h);
+            Bitmap square = Bitmap.createBitmap(decoded, (w - side) / 2, (h - side) / 2, side, side);
+            return Bitmap.createScaledBitmap(square, ART_SIDE, ART_SIDE, true);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Put what the page last said on the session: the words always, the picture when there is one. */
+    private static void apply() {
+        MediaSession s = session;
+        if (s == null) return;
+        try {
+            MediaMetadata.Builder b = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, metaTitle)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, metaArtist)
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, metaAlbum)
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, metaArtist)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, metaDurMs);
+            if (metaArt != null) {
+                // Both keys: a car and the shade read different ones.
+                b.putBitmap(MediaMetadata.METADATA_KEY_ART, metaArt);
+                b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, metaArt);
+            }
+            s.setMetadata(b.build());
+        } catch (Exception ignored) { }
+    }
+
     public static boolean acceptKey(KeyEvent e) {
         if (e == null) return false;
         try {
@@ -262,6 +370,12 @@ public final class SideCutKeys {
         @JavascriptInterface
         public void state(String what) {
             SideCutKeys.state(what);
+        }
+
+        /** 91.6.1 - and what it writes the song to, which is what a car reads. */
+        @JavascriptInterface
+        public void meta(String json) {
+            SideCutKeys.meta(json);
         }
     }
 

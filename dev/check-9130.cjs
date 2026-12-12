@@ -31,25 +31,30 @@ function count(re) { return (page.match(re) || []).length; }
 // calls, and the declaration itself ends in `(){`, not `();`. Only live code counts.
 const code = page.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
 
-console.log('1. The boot does not call either restore');
+// 91.6.2 - THIS BLOCK IS REPINNED, WITH A NOTE, AND THE REASON IT CHANGED IS THE OWNER'S.
+// 91.3 held that a boot calls neither restore: the deck restore was commented out because the
+// song coming back looked like the song starting itself. 91.6.2 put the deck restore back - the
+// owner's next screenshot was an empty bar on every launch, 0:00 / 0:00 and nothing named,
+// while the app knew which song it was - and kept the half of 91.3 that matters: no sound until
+// a press. So this block records where the last song comes from now, and still holds the shelf
+// half, which no release has touched. The new gate is dev/check-9162.cjs.
+console.log('1. Where the last song comes back');
 {
   ok('the deck restore is defined once', count(/function restorePlaybackState\(/g) === 1,
     String(count(/function restorePlaybackState\(/g)));
-  ok('nothing calls the deck restore any more', !/(^|[^\w.])restorePlaybackState\(\);/.test(code),
-    (code.match(/restorePlaybackState\(\);/g) || []).join(','));
+  ok('the boot calls it again (91.6.2)', /try\{ restorePlaybackState\(\); \}/.test(page));
+  ok('...as live code, not a note', !/^\s*\/\/ restorePlaybackState\(\);/m.test(page));
   ok('the shelf restore is defined once', count(/function scStreamRestoreLast\(/g) === 1,
     String(count(/function scStreamRestoreLast\(/g)));
-  ok('nothing calls the shelf restore any more', !/(^|[^\w.])scStreamRestoreLast\(\);/.test(code),
+  ok('nothing calls the shelf restore on a load', !/(^|[^\w.])scStreamRestoreLast\(\);/.test(code),
     (code.match(/scStreamRestoreLast\(\);/g) || []).join(','));
 
-  // The boot block: the welcome toast used to be followed by the deck restore.
+  // The boot block: the welcome toast is still followed by the deck restore.
   const bootAt = page.indexOf('Welcome back — ${allTracks.length}');
   ok('the boot still reaches the library', bootAt > 0, String(bootAt));
-  const afterBoot = page.slice(bootAt, bootAt + 2200);
-  ok('the boot says why the restore is off', /91\.3 - A BOOT DOES NOT PICK THE LAST SONG BACK UP/.test(afterBoot));
-  ok('the deck restore is named as off in the boot block',
-    /\/\/ restorePlaybackState\(\);\s+\(deliberately off/.test(afterBoot));
-  ok('the call itself is commented out', /\/\/ restorePlaybackState\(\);/.test(afterBoot));
+  const afterBoot = page.slice(bootAt, bootAt + 2600);
+  ok('the boot says the song comes back and the sound does not',
+    /91\.6\.2 - THE LAST SONG IS BACK ON THE DECK, AND IT STILL DOES NOT PLAY/.test(afterBoot));
 
   // The shelf's settle() is the other road that put a song back on the bar.
   const settleAt = page.indexOf('function settle(){');

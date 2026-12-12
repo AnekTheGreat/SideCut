@@ -110,7 +110,15 @@ console.log('\n1. A restored song is silent on purpose, and says so');
   ok('...and does not press play', played.length === 0, played.join(','));
   ok('the silence is marked as chosen (userPaused)', sandbox.userPaused === true, String(sandbox.userPaused));
   ok('the mark is set in the shipped function', /userPaused = true;/.test(grab('restorePlaybackState')));
-  ok('the cue still says a press is what starts it', toasts.some(t => /Tap play to pick back up/.test(t)), toasts.join(' | '));
+  // 91.6.2 - one line repinned, with a note. The restore also used to print "Tap play to pick
+  // back up on ...", the twin of the sentence 91.5 took out of the resume door. 91.6.2 puts the
+  // song back ON the bar - name, artist, cover, second - so a message naming it again is one
+  // naming too many, and the toast is gone. What holds is that the bar names the song and no
+  // message is printed; the cue this release keeps is the pulse on the play button (next line),
+  // and nothing starts the sound by itself (the two lines above).
+  ok('the restore names the song on the bar and prints no message about it',
+    /npTitle/.test(grab('restorePlaybackState')) && !/toast\(/.test(grab('restorePlaybackState')),
+    toasts.join(' | '));
   ok('the breadcrumb says the song came back paused', steps.some(s => /restored "Boot Test" paused/.test(s)), steps.join(' | '));
   ok('the play cue is still put on the button', classes.indexOf('playPauseBtn:pulse-cue') > -1, classes.join(','));
 
