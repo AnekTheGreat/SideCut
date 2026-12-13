@@ -27308,7 +27308,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.7.5';
+  const APP_VERSION = '91.7.6';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28152,6 +28152,13 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.7.6', date: 'December 13, 2026', title: 'The second source reads the artist from the upload title', items: [
+      '[FULL] An item in the open catalogue usually has no channel, and its creator field is often empty - the artist is printed in the item title instead, so the artist check refused good matches and the song still said "no matching source".',
+      '[FULL] The artist check now also reads the upload title, with the same word matching, for open-catalogue items only. YouTube results are unchanged.',
+      '[FULL] A source whose channel names the artist still ranks first, so the weaker evidence never takes the download budget from the stronger.',
+      '[FULL] Every other gate is unchanged: exact title, stated length, decoded length, and no cover, instrumental, karaoke, live or remix cuts.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
     { version: '91.7.5', date: 'December 13, 2026', title: 'The second source asks for the song, not the album', items: [
       '[FULL] The open-catalogue search no longer includes the album name, which the item metadata usually does not carry - that is why the second source found nothing.',
       '[FULL] If the exact title and artist find nothing, the title alone is asked for, so a single with an uncredited uploader is still found.',
@@ -66572,7 +66579,10 @@ function _renderAhFromData(artistAlbums){
       var sec = Number(c.duration) || 0;
       if(expectedSec > 0 && sec > 0 && Math.abs(expectedSec - sec) > 60) continue;
       if(!scTitleMatch(title, c.title, c.title)) continue;
-      if(artist && !scArtistMatch(artist, c.owner, c.title, c.owner, c.title)) continue;
+      // 91.7.6 - the same rule as the walk: an item has no channel, so its own
+      // title is asked the artist question in the channel's place.
+      if(artist && !scArtistMatch(artist, c.owner, c.title, c.owner, c.title) &&
+         !scArtistMatch(artist, c.title, c.title, c.owner, c.title)) continue;
       var pa = await scYtPlayer(c.videoId);
       if(!pa) continue;
       var dec = await scFetchDecode(pa, onStatus);
@@ -66929,10 +66939,16 @@ function _renderAhFromData(artistAlbums){
       // belong to a different track than the video it points at.
       if(runSiblings && pa.videoTitle && scSourceClaimsSibling(pa.videoTitle, title, myTitleKey, runSiblings)) continue;
       if(!fallback){ fallback = pa; fallbackCand = cands[ci]; }
-      if(scArtistMatch(artist, pa.author, pa.videoTitle, cands[ci].owner, cands[ci].title) &&
+      // 91.7.6 - an open-catalogue upload has no channel to read, so its own
+      // title is asked the same question in the channel's place. YouTube
+      // results are unchanged, and this never runs in the Play build.
+      var _iaUp = String(cands[ci].videoId || '').indexOf('ia:') === 0;
+      var _iaTitleOk = !SC_IS_PLAY && _iaUp &&
+        scArtistMatch(artist, pa.videoTitle, pa.videoTitle, pa.owner || cands[ci].owner, cands[ci].title);
+      if((scArtistMatch(artist, pa.author, pa.videoTitle, cands[ci].owner, cands[ci].title) || _iaTitleOk) &&
          scTitleMatch(title, pa.videoTitle, cands[ci].title)){
         var _delta = (expectedSec > 0 && cSec > 0) ? Math.abs(expectedSec - cSec) : -1;
-        verified.push({ pa: pa, vid: cands[ci].videoId, delta: _delta, strong: scTitleStrong(title, pa.videoTitle, cands[ci].title) });
+        verified.push({ pa: pa, vid: cands[ci].videoId, delta: _delta, strong: scTitleStrong(title, pa.videoTitle, cands[ci].title), titleArtist: _iaTitleOk });
         // 72.5 - a strong, full-length match is exactly what the ranking below
         // picks first, so there is nothing left for the remaining candidates to
         // change. This loop used to keep asking the player for up to ten of them.
@@ -66944,6 +66960,10 @@ function _renderAhFromData(artistAlbums){
     // seconds apart — so the upload that happened to rank first was accepted
     // for whichever song asked first: one track's audio under another's tags.
     verified.sort(function(a, b){
+      // 91.7.6 - a source whose own channel names the artist outranks one that
+      // only prints the name in its title, so the weaker evidence never spends
+      // the decode budget ahead of the stronger one.
+      if(!a.titleArtist !== !b.titleArtist) return a.titleArtist ? 1 : -1;
       if(!!a.strong !== !!b.strong) return a.strong ? -1 : 1;
       return ((a.delta === -1) ? 1e9 : a.delta) - ((b.delta === -1) ? 1e9 : b.delta);
     });
