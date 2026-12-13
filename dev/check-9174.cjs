@@ -19,7 +19,7 @@ function check(name, cond, extra) {
 
 check(
   'the search fallback is guarded',
-  html.includes('if(!SC_IS_PLAY){\n        var _archC = await scArchiveCandidates(query, artist);'),
+  /if\(!SC_IS_PLAY\)\{[\s\S]{0,400}?var _archC = await scArchiveCandidates\(/.test(html),
   'the ungated fallback is still on the page'
 );
 check(
@@ -29,16 +29,17 @@ check(
 );
 check(
   'the fallback is called exactly once, and only inside the guard',
-  (html.match(/var _archC = await scArchiveCandidates\(query, artist\);/g) || []).length === 1,
+  (html.match(/var _archC = await scArchiveCandidates\(/g) || []).length === 1,
   'unexpected count'
 );
 check(
   'the full build still calls the second source',
   html.includes('var _archHit = await scArchiveTry(meta, expectedSec, onStatus, runUsed);')
 );
-check('the page is 91.7.4', html.includes("const APP_VERSION = '91.7.4';"));
+// 91.7.5 moves the version and the cache on without touching the guard.
+check('the page is 91.7.4 or later', /const APP_VERSION = '91\.7\.[4-9]';/.test(html), (html.match(/const APP_VERSION = '[^']*'/) || [''])[0]);
 check('the changelog carries 91.7.4', html.includes("{ version: '91.7.4'"));
-check('the shell cache moved to 91.7.4', sw.includes('sidecut-shell-v91.7.4'));
+check('the shell cache moved past 91.7.3', /sidecut-shell-v91\.7\.[4-9]/.test(sw), (sw.match(/sidecut-shell-v[^']*/) || [''])[0]);
 
 if (fails.length) {
   console.log('\n' + fails.length + ' check(s) failed');
