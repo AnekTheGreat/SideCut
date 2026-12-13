@@ -27308,7 +27308,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.7.4';
+  const APP_VERSION = '91.7.5';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28152,6 +28152,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.7.5', date: 'December 13, 2026', title: 'The second source asks for the song, not the album', items: [
+      '[FULL] The open-catalogue search no longer includes the album name, which the item metadata usually does not carry - that is why the second source found nothing.',
+      '[FULL] If the exact title and artist find nothing, the title alone is asked for, so a single with an uncredited uploader is still found.',
+      '[FULL] Every gate is unchanged: title, artist, stated length, decoded length, and no covers, instrumentals, karaoke or live cuts.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
     { version: '91.7.4', date: 'December 13, 2026', title: 'The second source stays out of the Play build', items: [
       '[FULL] The downloads are unchanged in this build: the same second source, under the same title, artist and length gates.',
       '[PLAY] The openly-licensed promise holds: the second source is never asked in the Play build, so it can never save an upload that is not licensed.',
@@ -66548,8 +66554,15 @@ function _renderAhFromData(artistAlbums){
   // candidate goes through, and hands back the first decoded track that passes.
   async function scArchiveTry(meta, expectedSec, onStatus, claimed){
     var title = (meta && meta.title) || '', artist = (meta && meta.artist) || '', album = (meta && meta.album) || '';
-    var query = [title, artist, album].filter(function(p){ return !!String(p || '').trim(); }).join(' ');
+    // 91.7.5 - the album is NOT part of the search. An item's own title is the
+    // track, and the album name is often nowhere in its metadata ("Divide" is
+    // not in "Shape Of You" by Ed Sheeran), so including it asked for a word
+    // that does not exist and found nothing at all.
+    var query = [title, artist].filter(function(p){ return !!String(p || '').trim(); }).join(' ');
     var cands = await scArchiveCandidates(query, artist);
+    // Nothing under the exact title and artist: ask for the title alone, which
+    // is how a single whose uploader is not credited is still found.
+    if((!cands || !cands.length) && title && artist) cands = await scArchiveCandidates(title, artist);
     if(!cands || !cands.length) return null;
     if(onStatus) onStatus('YouTube will not serve this network \u2014 asking the open catalogue\u2026');
     for(var i = 0; i < cands.length && i < 6; i++){
@@ -66786,7 +66799,8 @@ function _renderAhFromData(artistAlbums){
       // NOT in the Play build: that page promises openly-licensed catalogs only,
       // and this search is not license-filtered.
       if(!SC_IS_PLAY){
-        var _archC = await scArchiveCandidates(query, artist);
+        // 91.7.5 - title + artist, never the album: see scArchiveTry.
+        var _archC = await scArchiveCandidates([title, artist].filter(function(p){ return !!String(p || '').trim(); }).join(' '), artist);
         if(_archC && _archC.length) cands = _archC;
       }
     }
