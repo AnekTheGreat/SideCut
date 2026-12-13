@@ -1,35 +1,28 @@
-## 91.7.6 ({{STAMP}}): the second source reads the artist from the upload title
+## 91.7.7 ({{STAMP}}): a quieter notification, and a talk show is not the song
 
-**THE FALLBACK FOUND THE FILE AND THEN THREW IT AWAY.** An item in the open catalogue has no channel. Its
-`creator` field is often empty, and its title is the only place the artist is printed - "Dua Lipa Levitating",
-"Ed Sheeran - Shape Of You". The artist gate reads the uploader and the channel, so every such item was
-refused. Measured on the shipped 91.7.5 page in a real browser on a network where the video host cannot be
-reached: "Levitating" by Dua Lipa found `dua-lipa-levitating_202305` (one MP3, 204.6 s - 1.6 s from the
-track's own length), fetched its metadata, and refused it; the song ended in "no matching source" 7.8 s after
-it started. "Blinding Lights" passed in the same run only because its item happened to carry a creator. That
-is the exact report this release answers: a run of songs that all fail with "no matching source".
+**A FAILED SONG SPENT THE DOWNLOAD ON THE WRONG FILE.** On the shipped 91.7.6 page, "Flowers" by Miley
+Cyrus failed with "download blocked" after 18.9 s. The open catalogue's search had no length for the two
+items it matched: a DJ set whose title prints the song and the artist, and a 34-minute podcast called
+"Miley Cyrus Gets Her Flowers" (2041.9 s). Both passed the gates because the gates only had the search
+reply, and both were caught after the download had already run.
 
-**THE SAME GATE IS ASKED ABOUT THE ITEM'S OWN TITLE.** For an open-catalogue item (an id starting `ia:`) the
-artist check is also run with the upload's title standing in for the channel it does not have. It is the same
-function, the same word matching, never a substring, and it never runs in the Play build. A source whose own
-channel names the artist still ranks ahead of one that only prints the name in its title, so the weaker
-evidence never spends the decode budget ahead of the stronger one.
+**THE ITEM ALREADY SAYS HOW LONG EACH FILE IS.** Its metadata carries a length for every file, and the
+resolver already fetches that metadata. That length is now read before a byte is downloaded: a file whose
+stated length is more than a minute from the track's is dropped, and one with no stated length is kept so
+the decoded length still decides. The search also asks for 25 items instead of 12.
 
-**MEASURED, END TO END, IN A REAL BROWSER.** On the built 91.7.6 page (the bytes this release publishes),
-`__scSaveDiscoverTrack` returned true for four songs, one after another: "Levitating" 24.7 s, "Blinding Lights"
-19.1 s, "As It Was" 43.1 s, "Sunflower" 20.1 s. On the 91.7.5 page, the same calls refused "Levitating" with
-"no matching source". The video host was unreachable in that browser (`net::ERR_FAILED` on every search), so
-this is the blocked-network path, which is the path that was failing.
+**THE NOTIFICATION SAYS LESS.** The phone's notification for a download used to repeat every step of the
+search ("Music audio comes bundled with the video - downloading that instead (a bigger file)"). It now
+shows the run and its count; the floating pill in the app keeps the detail for anyone who wants it.
 
-**FULL BUILD ONLY.** This release carries `dev/full-only-release`, so `deploy.yml` rebuilds `ota/` and leaves
-`ota-play/` at 91.6.2. Regular SideCut gets no update.
+**FULL BUILD ONLY.** This release carries `dev/full-only-release`, so `ota/` moves and `ota-play/` stays at
+91.6.2. Regular SideCut gets no update.
 
 ### What was checked, and what was not
 
-Checked: `python3 dev/patch-9176.py` applies to the 91.7.5 page and its `--check` passes (idempotent); all
-seven inline scripts parse; `node dev/check-9172.cjs`, `check-9173.cjs`, `check-9174.cjs`, `check-9175.cjs`
-(on the 91.7.5 page, before 91.7.6 applies) and `check-9176.cjs` pass; the browser run above saved four songs.
-Not checked: the phone. No download was run on the device, and the fallback was not driven through the native
-transport.
+Checked: `python3 dev/patch-9177.py` applies to the 91.7.6 page and its `--check` passes (idempotent); all
+inline scripts parse; `check-9172`, `check-9173`, `check-9174`, `check-9175` (on its own page), `check-9176`
+and `check-9177` pass; a six-song batch and a four-song batch run in a real browser on the built page.
+Not checked: the phone. No download was run on the device.
 
 Bundles on this release: `ota/update.zip` **{{ROOT}} bytes**, `ota-play/update.zip` **{{PLAY}} bytes** (unchanged at 91.6.2).
