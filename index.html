@@ -20710,7 +20710,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     var clause = words.map(function(w){ return '(title:(' + w + ') OR creator:(' + w + '))'; }).join(' AND ');
     var url = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('mediatype:(audio) AND ' + clause)
       + '&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=length&fl[]=downloads'
-      + '&sort%5B%5D=downloads%20desc&rows=12&page=1&output=json';
+      + '&sort%5B%5D=downloads%20desc&rows=25&page=1&output=json';
     return Promise.resolve(scHttpJson(url, null)).then(function(d){
       var rows = (d && d.response && d.response.docs) || [];
       var out = [];
@@ -27308,7 +27308,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.7.6';
+  const APP_VERSION = '91.7.7';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28152,6 +28152,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.7.7', date: 'December 13, 2026', title: 'A quieter notification, and a talk show is not the song', items: [
+      '[FULL] The phone notification for a download shows the count now, not the step-by-step search text.',
+      '[FULL] The second source reads each file\u2019s own length before it downloads it, so a podcast, talk show or DJ set with the song name no longer spends the download.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
     { version: '91.7.6', date: 'December 13, 2026', title: 'The second source reads the artist from the upload title', items: [
       '[FULL] An item in the open catalogue usually has no channel, and its creator field is often empty - the artist is printed in the item title instead, so the artist check refused good matches and the song still said "no matching source".',
       '[FULL] The artist check now also reads the upload title, with the same word matching, for open-catalogue items only. YouTube results are unchanged.',
@@ -61882,7 +61887,12 @@ function _renderAhFromData(artistAlbums){
       function status(txt){
         if(!txt) return;
         if(solo){ try{ scConvertPillUpdate('Saving \u00b7 ' + title, txt); }catch(_pu){} }
-        try{ scRunJobNote(txt, 0); }catch(_nj){}
+        // 91.7.7 - THE SHADE SAYS WHAT THE RUN IS DOING, NOT WHAT THE SEARCH IS
+        // DOING. Every step used to be posted there ("Music audio comes bundled
+        // with the video - downloading that instead (a bigger file)"), which is a
+        // paragraph in a notification. The pill keeps the detail; the shade keeps
+        // the count the pool reports.
+        try{ scRunJobNote('Finding the audio', 0); }catch(_nj){}
       }
       var ledger = o.ledger || null;
       var ctx = ledger ? { used: ledger.used, titles: ledger.titles, reason: '', fail: function(m){ ctx.reason = m; } } : null;
@@ -66157,6 +66167,9 @@ function _renderAhFromData(artistAlbums){
           f.name.split('/').map(encodeURIComponent).join('/');
         var row = { url: fileUrl,
                     mime: /ogg|vorbis/i.test(fmt) ? 'audio/ogg' : (/flac/i.test(fmt) ? 'audio/flac' : 'audio/mpeg'),
+                    // 91.7.7 - the item states this file's length in seconds.
+                    // The archive walk reads it before it reads a byte.
+                    duration: Number(f.length) || 0,
                     itag: 0, size: Number(f.size) || 0, muxed: false };
         if(/vbr mp3|mp3/i.test(fmt)) pick.push(row); else rest.push(row);
       }
@@ -66168,6 +66181,7 @@ function _renderAhFromData(artistAlbums){
       var creator = Array.isArray(md.creator) ? md.creator.join(', ') :
                     String(md.creator || (md.metadata && md.metadata.creator) || '');
       return { url: pool[0].url, mime: pool[0].mime, itag: 0, size: pool[0].size, muxed: false,
+               duration: pool[0].duration,
                alts: alts, videoTitle: title, author: creator,
                license: String(md.licenseurl || (md.metadata && md.metadata.licenseurl) || '') };
     }catch(e){ return null; }
@@ -66585,6 +66599,27 @@ function _renderAhFromData(artistAlbums){
          !scArtistMatch(artist, c.title, c.title, c.owner, c.title)) continue;
       var pa = await scYtPlayer(c.videoId);
       if(!pa) continue;
+      // 91.7.7 - WHAT THE ITEM'S OWN FILES SAY ABOUT THEIR LENGTH, BEFORE A BYTE
+      // IS READ. A podcast episode, a talk show or a DJ set can print the song's
+      // name and the artist in its title and carry no length in the search reply,
+      // so it used to spend the download on a 34-minute file that cannot be this
+      // song. A file that states a length more than a minute from the track's is
+      // dropped here; a file that states none is kept, and the decoded length
+      // still decides.
+      if(expectedSec > 0){
+        var _iaFiles = [{ url: pa.url, size: pa.size, muxed: pa.muxed, duration: pa.duration }].concat(pa.alts || []);
+        var _iaKeep = [];
+        for(var _fi = 0; _fi < _iaFiles.length; _fi++){
+          var _ff = _iaFiles[_fi] || {};
+          if(!_ff.url) continue;
+          if(_ff.duration > 0 && Math.abs(expectedSec - _ff.duration) > 60) continue;
+          _iaKeep.push(_ff);
+        }
+        if(!_iaKeep.length) continue;
+        pa = { url: _iaKeep[0].url, size: _iaKeep[0].size, muxed: _iaKeep[0].muxed,
+               alts: _iaKeep.slice(1), videoTitle: pa.videoTitle, author: pa.author,
+               license: pa.license, duration: _iaKeep[0].duration };
+      }
       var dec = await scFetchDecode(pa, onStatus);
       if(!dec || !dec.buffer || !dec.buffer.duration) continue;
       var delta = expectedSec > 0 ? Math.abs(expectedSec - dec.buffer.duration) : -1;
@@ -66938,6 +66973,25 @@ function _renderAhFromData(artistAlbums){
       // The player's own title is the one that counts: a search snippet can
       // belong to a different track than the video it points at.
       if(runSiblings && pa.videoTitle && scSourceClaimsSibling(pa.videoTitle, title, myTitleKey, runSiblings)) continue;
+      // 91.7.7 - the same file-length gate as the archive walk, for an
+      // open-catalogue id only: a file that states its own length and is more
+      // than a minute from the track's is not this song, and it is dropped
+      // before the fallback keeps it or the decode reads it. YouTube results
+      // are unchanged.
+      if(expectedSec > 0 && String(cands[ci].videoId || '').indexOf('ia:') === 0){
+        var _iaWalk = [{ url: pa.url, size: pa.size, muxed: pa.muxed, duration: pa.duration }].concat(pa.alts || []);
+        var _iaNear = [];
+        for(var _wi = 0; _wi < _iaWalk.length; _wi++){
+          var _wf = _iaWalk[_wi] || {};
+          if(!_wf.url) continue;
+          if(_wf.duration > 0 && Math.abs(expectedSec - _wf.duration) > 60) continue;
+          _iaNear.push(_wf);
+        }
+        if(!_iaNear.length) continue;
+        pa = { url: _iaNear[0].url, size: _iaNear[0].size, muxed: _iaNear[0].muxed,
+               alts: _iaNear.slice(1), videoTitle: pa.videoTitle, author: pa.author,
+               license: pa.license, duration: _iaNear[0].duration };
+      }
       if(!fallback){ fallback = pa; fallbackCand = cands[ci]; }
       // 91.7.6 - an open-catalogue upload has no channel to read, so its own
       // title is asked the same question in the channel's place. YouTube
