@@ -30,17 +30,35 @@ jobs:
           # One source of truth (dev/ota-bundle.mjs) for the bundle the installed
           # app downloads: zip + manifest, both derived from index.html.
           node dev/ota-bundle.mjs
-          node dev/ota-bundle-play.mjs
-          # SETTLE IT, and this step is why the deploy used to fail. The zip carries a
-          # copy of root manifest.json, and that manifest records the size of the zip
-          # it lives inside - so one build is ALWAYS one pass behind: it seeds the
-          # embedded manifest from the previous bundle's size. `--check` compares the
-          # two and fails, which failed this job and skipped both the upload and the
-          # deploy, so the site silently stopped shipping. ota-fixpoint.mjs is the
-          # repo's own answer: seed from the built size, rebuild, repeat until a
-          # rebuild produces the size it was seeded with. Run it BEFORE the commit
-          # below, so the bundle that gets committed is the settled one.
-          node dev/ota-fixpoint.mjs
+          # A full-only release changes the full app without touching the Play
+          # page. The marker is written by the full-only release workflow and
+          # removed by the next release that does touch Play. Without it this
+          # step used to rebuild ota-play/ from the main page, which would have
+          # pushed a full-only page to regular SideCut.
+          if [ -f dev/full-only-release ]; then
+            for pass in 1 2 3 4 5 6; do
+              cp updates.json manifest.json
+              node dev/ota-bundle.mjs
+              if node dev/ota-bundle.mjs --check > /dev/null 2>&1; then
+                echo "OTA: full fixed point reached on pass $pass"
+                break
+              fi
+            done
+            cp updates.json manifest.json
+            node dev/ota-bundle.mjs --check
+          else
+            node dev/ota-bundle-play.mjs
+            # SETTLE IT, and this step is why the deploy used to fail. The zip carries a
+            # copy of root manifest.json, and that manifest records the size of the zip
+            # it lives inside - so one build is ALWAYS one pass behind: it seeds the
+            # embedded manifest from the previous bundle's size. `--check` compares the
+            # two and fails, which failed this job and skipped both the upload and the
+            # deploy, so the site silently stopped shipping. ota-fixpoint.mjs is the
+            # repo's own answer: seed from the built size, rebuild, repeat until a
+            # rebuild produces the size it was seeded with. Run it BEFORE the commit
+            # below, so the bundle that gets committed is the settled one.
+            node dev/ota-fixpoint.mjs
+          fi
           echo '--- ota/ contents ---' && ls -la ota/ ota-play/
           echo '--- ota/updates.json ---' && cat ota/updates.json
 
@@ -48,7 +66,9 @@ jobs:
         # Fails the build instead of quietly shipping an app that can never update.
         # It runs BEFORE the commit now: a bundle that cannot pass this must never be
         # pushed to main by the step below.
-        run: node dev/ota-bundle.mjs --check && node dev/ota-bundle-play.mjs --check
+        run: |
+          node dev/ota-bundle.mjs --check
+          if [ ! -f dev/full-only-release ]; then node dev/ota-bundle-play.mjs --check; fi
 
       - name: Commit the published bundle
         # This repo's Pages site is in LEGACY mode (source: branch main, path /),
