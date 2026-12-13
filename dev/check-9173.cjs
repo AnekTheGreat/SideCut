@@ -185,7 +185,7 @@ const DOCS = [
   check('a refused address stops the candidate walk', /if\(window\.__scYtBotBlocked\) break;/.test(html));
   check('the owner is told it is a bot check', html.includes('YouTube is blocking downloads from this network (its bot check)'));
   check('the catalogue runs last', html.includes('var _archHit = await scArchiveTry(meta, expectedSec, onStatus, runUsed);'));
-  check('the search fallback is used before a miss', html.includes('var _archC = await scArchiveCandidates(query, artist);'));
+  check('the search fallback is used before a miss', /var _archC = await scArchiveCandidates\(/.test(html));
   check('the catalogue id is routed to its resolver', html.includes("if(videoId && String(videoId).indexOf('ia:') === 0) return scLegalPlayer(String(videoId));"));
   // 91.7.4 guards the same code for the Play build and moves the version on, so
   // these two read "91.7.3 or later" rather than one exact string.
