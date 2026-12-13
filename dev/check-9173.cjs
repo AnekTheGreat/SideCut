@@ -187,10 +187,12 @@ const DOCS = [
   check('the catalogue runs last', html.includes('var _archHit = await scArchiveTry(meta, expectedSec, onStatus, runUsed);'));
   check('the search fallback is used before a miss', html.includes('var _archC = await scArchiveCandidates(query, artist);'));
   check('the catalogue id is routed to its resolver', html.includes("if(videoId && String(videoId).indexOf('ia:') === 0) return scLegalPlayer(String(videoId));"));
-  check('the page is 91.7.3', html.includes("const APP_VERSION = '91.7.3';"));
+  // 91.7.4 guards the same code for the Play build and moves the version on, so
+  // these two read "91.7.3 or later" rather than one exact string.
+  check('the page is 91.7.3 or later', /const APP_VERSION = '91\.7\.[3-9]';/.test(html), (html.match(/const APP_VERSION = '[^']*'/) || [''])[0]);
   check('the changelog carries 91.7.3', html.includes("{ version: '91.7.3'"));
   const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  check('the shell cache moved to 91.7.3', sw.includes("sidecut-shell-v91.7.3"));
+  check('the shell cache moved past 91.7.2', /sidecut-shell-v91\.7\.[3-9]/.test(sw), (sw.match(/sidecut-shell-v[^']*/) || [''])[0]);
 
   if (fails.length) {
     console.log('\n' + fails.length + ' check(s) failed');
