@@ -27308,7 +27308,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.7.2';
+  const APP_VERSION = '91.7.3';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28152,6 +28152,13 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.7.3', date: 'December 13, 2026', title: 'A blocked network says so, and the downloads have a second source', items: [
+      '[FULL] When YouTube refuses downloads from a network (its "confirm you are not a bot" check), the app now says that instead of "no matching source".',
+      '[FULL] A song YouTube will not serve is looked up in the open catalogue (archive.org), and saved only when its title, artist and length match.',
+      '[FULL] On a blocked network a run fails fast: the first refusal stops the search for more sources for that song.',
+      '[FULL] Nothing about the normal path changed: when YouTube answers, it is still the first and only source.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
     { version: '91.7.2', date: 'December 13, 2026', title: 'Downloads run in the background, in parallel, and try again', items: [
       '[FULL] Download album saves up to 4 songs at the same time instead of one after another, so a full album finishes much sooner.',
       '[FULL] A download keeps going when you leave the app or turn the screen off: the run holds the phone awake and shows its progress in the notification.',
@@ -66255,6 +66262,10 @@ function _renderAhFromData(artistAlbums){
     }catch(e){ return null; }
   }
   async function scYtPlayer(videoId){
+    // 91.7.3 - an open-catalogue id is read by the catalogue's own resolver, in
+    // the full build too: it is the second source when the video host refuses
+    // this network.
+    if(videoId && String(videoId).indexOf('ia:') === 0) return scLegalPlayer(String(videoId));
     if(SC_IS_PLAY) return scLegalPlayer(videoId);
     // `num` and `ua` are the matching X-Youtube-Client-Name value and the
     // User-Agent that client really sends; the header block reads them so the
@@ -66385,6 +66396,16 @@ function _renderAhFromData(artistAlbums){
     var answers = await Promise.all(asks);
     for(var c = 0; c < clients.length; c++){
       var d = answers[c];
+      // 91.7.3 - NAME THE REFUSAL. A flagged address - a carrier's shared IP, a
+      // VPN, a public hotspot - is answered with "Sign in to confirm you're not
+      // a bot" by every client, and the run used to call that "no matching
+      // source": the owner could not tell a missing song from a network the
+      // host will not serve.
+      if(d && d.playabilityStatus){
+        var _ps = String(d.playabilityStatus.status || '');
+        var _pr = String(d.playabilityStatus.reason || '');
+        if(_ps === 'LOGIN_REQUIRED' || /sign in to confirm/i.test(_pr)) window.__scYtBotBlocked = true;
+      }
       if(!d || !d.streamingData) continue;
       var vd = d.videoDetails || {};
       if(!metaTitle && vd.title) metaTitle = vd.title;
@@ -66452,6 +66473,94 @@ function _renderAhFromData(artistAlbums){
       var title = String(Array.isArray(docs[i].title) ? docs[i].title[0] : (docs[i].title || '')).trim();
       var creator = String(Array.isArray(docs[i].creator) ? docs[i].creator.join(', ') : (docs[i].creator || '')).trim();
       return { url: url, size: Number(file.size) || 0, alts: [], muxed: false, videoTitle: title, author: creator };
+    }
+    return null;
+  }
+  // 91.7.3 - A SECOND SOURCE FOR A NETWORK THE VIDEO HOST WILL NOT SERVE.
+  //
+  // A flagged address answers every player call with "Sign in to confirm you're
+  // not a bot", and a run of songs then failed with "no matching source" no
+  // matter what the owner did. The open catalogue still answers from the same
+  // address, so it is asked next. Nothing is trusted because it came from
+  // there: the same title, artist and length gates decide, and a take that
+  // announces itself as a cover, an instrumental, a karaoke track or a live cut
+  // is never even a candidate.
+  async function scArchiveCandidates(query, artistHint){
+    try{
+      var terms = String(query || '').trim();
+      if(!terms) return null;
+      var words = terms.toLowerCase().split(/\s+/)
+        .map(function(w){ return w.replace(/[^\w'-]/g, ''); })
+        .filter(function(w){ return w.length > 1; }).slice(0, 6);
+      if(!words.length) return null;
+      var clause = words.map(function(w){ return '(title:(' + w + ') OR creator:(' + w + '))'; }).join(' AND ');
+      var search = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('mediatype:(audio) AND ' + clause)
+        + '&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=length&fl[]=downloads&sort%5B%5D=downloads%20desc&rows=12&page=1&output=json';
+      var found = await scHttpJson(search, null);
+      var docs = (found && found.response && found.response.docs) || [];
+      if(!docs.length) return null;
+      function secsAny(v){
+        if(v == null) return -1;
+        var s = Array.isArray(v) ? v[0] : v;
+        if(typeof s === 'number') return Math.round(s);
+        s = String(s);
+        if(s.indexOf(':') === -1){ var f = parseFloat(s); return isFinite(f) ? Math.round(f) : -1; }
+        var p = s.split(':').map(function(x){ return parseInt(x, 10) || 0; });
+        if(p.length === 2) return p[0] * 60 + p[1];
+        if(p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+        return -1;
+      }
+      var artistNorm = String(artistHint || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+      var artistWords = artistNorm.split(' ').filter(function(w){ return w.length > 2 && w !== 'the' && w !== 'and'; });
+      var cands = [];
+      for(var i = 0; i < docs.length; i++){
+        var r = docs[i] || {};
+        var ident = String(r.identifier || '').trim();
+        if(!ident) continue;
+        var t = String(Array.isArray(r.title) ? r.title[0] : (r.title || '')).trim();
+        if(!t) continue;
+        var tl = t.toLowerCase();
+        // A different recording that merely carries the words is not this song.
+        if(/\bcover\b|instrumental|karaoke|tribute|reaction|remix|mashup|medley|\blive\b|concert|acoustic|unplugged|sped up|slowed|nightcore|8d audio/.test(tl)) continue;
+        var dur = secsAny(r.length);
+        if(dur > 0 && (dur < 25 || dur > 30 * 60)) continue;
+        var creator = Array.isArray(r.creator) ? r.creator.join(', ') : String(r.creator || '');
+        var cl = creator.toLowerCase();
+        var score = 0;
+        for(var w = 0; w < words.length; w++){ if(tl.indexOf(words[w]) !== -1) score += 3; }
+        if(tl.indexOf(terms.toLowerCase()) !== -1) score += 10;
+        if(artistNorm && (cl.indexOf(artistNorm) !== -1 || tl.indexOf(artistNorm) !== -1)) score += 20;
+        else if(artistWords.length && artistWords.some(function(x){ return cl.indexOf(x) !== -1; })) score += 8;
+        score += Math.min(6, Math.log10((Number(r.downloads) || 0) + 1) * 2);
+        cands.push({ videoId: 'ia:' + ident, title: t, owner: creator || 'Internet Archive', duration: dur, score: score });
+      }
+      if(!cands.length) return null;
+      cands.sort(function(a, b){ return b.score - a.score; });
+      return cands;
+    }catch(_aC){ return null; }
+  }
+  // Walks the catalogue's candidates through the same gates a video-host
+  // candidate goes through, and hands back the first decoded track that passes.
+  async function scArchiveTry(meta, expectedSec, onStatus, claimed){
+    var title = (meta && meta.title) || '', artist = (meta && meta.artist) || '', album = (meta && meta.album) || '';
+    var query = [title, artist, album].filter(function(p){ return !!String(p || '').trim(); }).join(' ');
+    var cands = await scArchiveCandidates(query, artist);
+    if(!cands || !cands.length) return null;
+    if(onStatus) onStatus('YouTube will not serve this network \u2014 asking the open catalogue\u2026');
+    for(var i = 0; i < cands.length && i < 6; i++){
+      if(window.__scCancelDl) return null;
+      var c = cands[i];
+      if(claimed && c.videoId && claimed[c.videoId]) continue;
+      var sec = Number(c.duration) || 0;
+      if(expectedSec > 0 && sec > 0 && Math.abs(expectedSec - sec) > 60) continue;
+      if(!scTitleMatch(title, c.title, c.title)) continue;
+      if(artist && !scArtistMatch(artist, c.owner, c.title, c.owner, c.title)) continue;
+      var pa = await scYtPlayer(c.videoId);
+      if(!pa) continue;
+      var dec = await scFetchDecode(pa, onStatus);
+      if(!dec || !dec.buffer || !dec.buffer.duration) continue;
+      var delta = expectedSec > 0 ? Math.abs(expectedSec - dec.buffer.duration) : -1;
+      if(delta === -1 || delta <= 60) return { buffer: dec.buffer, url: dec.url, videoTitle: pa.videoTitle || c.title, cand: c };
     }
     return null;
   }
@@ -66653,6 +66762,7 @@ function _renderAhFromData(artistAlbums){
     if(window.__scCancelDl){ scFail(runCtx, 'cancelled'); return null; }
     if(onStatus) onStatus('Searching for "' + title + '" by ' + (artist || 'the artist') + '…');
     window.__scHttpWhy = '';
+    window.__scYtBotBlocked = false;
     var cands = await scYtSearch(query, artist, album);
     // One retry, and only when the source could not be REACHED (__scHttpWhy is
     // set by the transport itself). A run of songs is a burst of requests, and a
@@ -66665,6 +66775,11 @@ function _renderAhFromData(artistAlbums){
       await new Promise(function(r){ setTimeout(r, 900); });
       window.__scHttpWhy = '';
       cands = await scYtSearch(query, artist, album);
+    }
+    if(!cands || !cands.length){
+      // 91.7.3 - ask the catalogue before the song is called a miss.
+      var _archC = await scArchiveCandidates(query, artist);
+      if(_archC && _archC.length) cands = _archC;
     }
     if(!cands || !cands.length){
       // Two different failures used to share one line. A search that never got
@@ -66780,7 +66895,13 @@ function _renderAhFromData(artistAlbums){
       if(expectedSec > 0 && cSec > 0 && Math.abs(expectedSec - cSec) > 60) continue; // different recording
       if(onStatus) onStatus('Verifying source ' + tried + ' is really ' + (artist || 'the artist') + '…');
       var pa = await scYtPlayer(cands[ci].videoId);
-      if(!pa) continue;
+      if(!pa){
+        // The host refused the address itself, so the next candidate of the
+        // same song is refused too. Walking ten of them cost twenty requests
+        // per song on a run that could never succeed.
+        if(window.__scYtBotBlocked) break;
+        continue;
+      }
       // The player's own title is the one that counts: a search snippet can
       // belong to a different track than the video it points at.
       if(runSiblings && pa.videoTitle && scSourceClaimsSibling(pa.videoTitle, title, myTitleKey, runSiblings)) continue;
@@ -66848,8 +66969,19 @@ function _renderAhFromData(artistAlbums){
         else if(fbDec){ durationRejected = true; }
       }
     }
+    if((!audio || !dec) && !(cands.length && String(cands[0].videoId || '').indexOf('ia:') === 0)){
+      // 91.7.3 - the second source is tried LAST, and every gate above still
+      // runs on it: this title, this artist, this length.
+      var _archHit = await scArchiveTry(meta, expectedSec, onStatus, runUsed);
+      if(_archHit){
+        dec = { buffer: _archHit.buffer, url: _archHit.url };
+        audio = { videoTitle: _archHit.videoTitle };
+        chosenCand = _archHit.cand;
+      }
+    }
     if(!audio || !dec){
-      if(durationRejected) scFail(runCtx, 'the sources found are a different length than this track — not saving the wrong audio');
+      if(window.__scYtBotBlocked) scFail(runCtx, 'YouTube is blocking downloads from this network (its bot check) and the open catalogue has no match — turn off any VPN, switch Wi-Fi or mobile data, and try again');
+      else if(durationRejected) scFail(runCtx, 'the sources found are a different length than this track — not saving the wrong audio');
       else if(!fallback && !verified.length) scFail(runCtx, 'no matching source');
       else if(fallbackUsable || verified.length) scFail(runCtx, 'download blocked');
       else scFail(runCtx, 'no matching source');
