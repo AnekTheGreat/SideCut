@@ -2130,7 +2130,9 @@ body.sandbox-reduce-motion.theme-dyn-prism::before{ animation: none !important; 
    Play build ever carries .sc-play-build, so nothing changes for the full one. */
 .sc-play-build .discover-dl-btn,
 .sc-play-build .ah-dl-album-btn,
-.sc-play-build .ah-dl-track{ display:none !important; }
+.sc-play-build .ah-dl-album-full,
+.sc-play-build .ah-dl-track,
+.sc-play-build .dp-si-dl{ display:none !important; }
 .discover-dl-hint{
   width:100%; margin-top:8px; padding:9px 11px; border-radius:9px;
   font-size:11.5px; line-height:1.55; color:var(--ink-dim);
@@ -27306,7 +27308,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.6.2';
+  const APP_VERSION = '91.7.1';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28150,6 +28152,16 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.7.1', date: 'December 13, 2026', title: 'The update no longer crashes the app when it loads', items: [
+      '[FULL] The page no longer tries to define a property the page already has, so an over-the-air update cannot stop the app with "Cannot redefine property".',
+      '[FULL] The Download album and song buttons from 91.7 are still here.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
+    { version: '91.7', date: 'December 13, 2026', title: 'Album History downloads a whole album, and Singles downloads a song', items: [
+      '[FULL] Every expanded album in Album History has a Download album button. It saves each song through the same converter as a Spotify link, one after another, and the button shows how many are done.',
+      '[FULL] Every song in Singles has its own download button. It saves that song through the converter and adds it to your library.',
+      'The Download preview button is still there for the 30-second previews. The Play build has no download buttons and does not change.'
+    ] },
     { version: '91.6.2', date: 'December 12, 2026', title: 'Your last song is on the player when the app opens', items: [
       'Opening the app puts your last song back on the player: its name, its artist, its cover and the time it stopped at. It used to open on an empty player - 0:00, no cover, nothing named.',
       'The song does not start by itself. The pause is on purpose, and the play button pulses so you know where to press. A press on the player, the lock screen, the notification or your earbuds starts it.',
@@ -48833,7 +48845,16 @@ function _fallbackCopy(text){
   window.__scDuckLadder = function(){ return SC_DUCK_LEVELS.slice(); };
   // The node the duck rides. Published so a gate can read the node the app really
   // ducks through instead of assuming which gain it is.
-  Object.defineProperty(window, '__scDuckMaster', { get: function(){ return scDuckMaster; } });
+  // 91.7.1 - THE UPDATE MUST NOT CRASH ON ITS OWN SECOND LOAD.
+  // The old page defined this as non-configurable. An OTA page that runs in the
+  // same window then threw "Cannot redefine property: __scDuckMaster", and the
+  // app rolled the update back. Define it only when it is absent, and make the
+  // new definition configurable so a later update can replace it.
+  try{
+    if(!Object.prototype.hasOwnProperty.call(window, '__scDuckMaster')){
+      Object.defineProperty(window, '__scDuckMaster', { get: function(){ return scDuckMaster; }, configurable: true });
+    }
+  }catch(_eDuckMaster){}
   function releaseAudioFocus(){
     audioFocusInterrupted = false;
     try{ scHandBackStop('a deliberate pause'); }catch(_eRelStop){}
@@ -55853,7 +55874,7 @@ function _fallbackCopy(text){
             var finishTracks = function(tracks){
               if(!tracks.length){ if(sources.length > 1) return fetchTracks(sources.slice(1)); container.innerHTML = '<div style="font-size:11px;color:var(--ink-dim);padding:8px 0;">No tracks found. <span style="color:var(--coral);cursor:pointer;text-decoration:underline;" onclick="var c=this.closest(\'.dp-ah-albums\'); if(c){c.dataset.loaded=\'\';c.dataset.searchFallbackDone=\'\';c.dataset.dzFallbackDone=\'\';c.innerHTML=\'\';c.style.display=\'none\'; var hdr=c.closest(\'.dp-ah-album\').querySelector(\'.dp-ah-album-hdr\'); if(hdr) hdr.click();}">Retry</span></div>'; return; }
               // Build download/search link for the album
-                            var h2 = '<div style="display:flex;gap:6px;justify-content:center;padding:4px 0 6px;border-bottom:1px solid var(--line);margin-bottom:4px;"><button class="ah-dl-album-btn" data-album="' + escapeHtml(artistName + ' - ' + albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--coral);background:none;color:var(--coral);font-size:11px;font-weight:600;cursor:pointer;">⬇ Download preview</button><button class="ah-find-spotify-btn" data-album="' + escapeHtml(artistName + ' ' + albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:11px;font-weight:600;cursor:pointer;">✨ Find on Spotify</button><button class="ah-remove-album-btn" data-cid="' + collectionId + '" data-cname="' + escapeHtml(albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:11px;font-weight:600;cursor:pointer;">Remove</button></div>';
+                            var h2 = '<div style="display:flex;flex-wrap:wrap;gap:6px;row-gap:6px;justify-content:center;padding:4px 0 6px;border-bottom:1px solid var(--line);margin-bottom:4px;"><button class="ah-dl-album-btn" data-album="' + escapeHtml(artistName + ' - ' + albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--coral);background:none;color:var(--coral);font-size:11px;font-weight:600;cursor:pointer;">⬇ Download preview</button><button class="ah-dl-album-full" type="button" style="padding:5px 12px;border-radius:8px;border:1px solid var(--coral);background:var(--coral);color:#161616;font-size:11px;font-weight:600;cursor:pointer;">⬇ Download album</button><button class="ah-find-spotify-btn" data-album="' + escapeHtml(artistName + ' ' + albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:11px;font-weight:600;cursor:pointer;">✨ Find on Spotify</button><button class="ah-remove-album-btn" data-cid="' + collectionId + '" data-cname="' + escapeHtml(albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:11px;font-weight:600;cursor:pointer;">Remove</button></div>';
               for(var ti=0; ti<tracks.length; ti++){
                 var tr = tracks[ti];
                 var dur = tr.trackTimeMillis ? Math.floor(tr.trackTimeMillis/60000) + ':' + String(Math.floor((tr.trackTimeMillis%60000)/1000)).padStart(2,'0') : '';
@@ -56007,7 +56028,7 @@ function _fallbackCopy(text){
                     // success — render tracks
                     var h = container.closest('.dp-ah-album');
                     if(h){
-                                            var h2 = '<div style="display:flex;gap:6px;justify-content:center;padding:4px 0 6px;border-bottom:1px solid var(--line);margin-bottom:4px;"><button class="ah-dl-album-btn" data-album="' + escapeHtml(artistName + ' - ' + albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--coral);background:none;color:var(--coral);font-size:11px;font-weight:600;cursor:pointer;">⬇ Download preview</button><button class="ah-find-spotify-btn" data-album="' + escapeHtml(artistName + ' ' + albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:11px;font-weight:600;cursor:pointer;">✨ Find on Spotify</button><button class="ah-remove-album-btn" data-cid="' + collectionId + '" data-cname="' + escapeHtml(albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:11px;font-weight:600;cursor:pointer;">Remove</button></div>';
+                                            var h2 = '<div style="display:flex;flex-wrap:wrap;gap:6px;row-gap:6px;justify-content:center;padding:4px 0 6px;border-bottom:1px solid var(--line);margin-bottom:4px;"><button class="ah-dl-album-btn" data-album="' + escapeHtml(artistName + ' - ' + albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--coral);background:none;color:var(--coral);font-size:11px;font-weight:600;cursor:pointer;">⬇ Download preview</button><button class="ah-dl-album-full" type="button" style="padding:5px 12px;border-radius:8px;border:1px solid var(--coral);background:var(--coral);color:#161616;font-size:11px;font-weight:600;cursor:pointer;">⬇ Download album</button><button class="ah-find-spotify-btn" data-album="' + escapeHtml(artistName + ' ' + albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:11px;font-weight:600;cursor:pointer;">✨ Find on Spotify</button><button class="ah-remove-album-btn" data-cid="' + collectionId + '" data-cname="' + escapeHtml(albumName) + '" style="padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:11px;font-weight:600;cursor:pointer;">Remove</button></div>';
                       for(var ti=0; ti<tracks.length; ti++){
                         var tr = tracks[ti];
                         var dur = tr.trackTimeMillis ? Math.floor(tr.trackTimeMillis/60000) + ':' + String(Math.floor((tr.trackTimeMillis%60000)/1000)).padStart(2,'0') : '';
@@ -57222,7 +57243,7 @@ function _renderAhFromData(artistAlbums){
             html += '<div style="width:36px;height:36px;border-radius:6px;background-size:cover;background-position:center;flex-shrink:0;overflow:hidden;' + (sart ? 'background-image:url(' + cssUrl(sart) + ');' : 'background:var(--bg);') + '"></div>';
             html += '<div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(sr.trackName) + '</div>';
             html += '<div style="font-size:11px;color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + (srelDate ? srelDate : '') + (swhen ? ' · ' + swhen : '') + '</div></div>';
-            html += '<span class="dp-ah-x" data-si="' + ki + '-' + sri + '" data-tid="' + escapeHtml(String(sr.trackId || sr.collectionId || '')) + '" data-tname="' + escapeHtml(sr.trackName) + '" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--ink-dim);font-size:14px;cursor:pointer;flex-shrink:0;">\u00d7</span>';
+            html += '<span class="dp-si-dl" title="Download this song" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--coral);font-size:13px;cursor:pointer;flex-shrink:0;">⬇</span><span class="dp-ah-x" data-si="' + ki + '-' + sri + '" data-tid="' + escapeHtml(String(sr.trackId || sr.collectionId || '')) + '" data-tname="' + escapeHtml(sr.trackName) + '" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--ink-dim);font-size:14px;cursor:pointer;flex-shrink:0;">\u00d7</span>';
             html += '</div>';
           }
           html += '</div></div>';
@@ -69365,6 +69386,119 @@ window.__scDiscRelTab = function(mode, root){
   }
 };
 
+
+  // 91.7 - THE DOWNLOAD BUTTONS, FOR THE FULL BUILD ONLY.
+  //
+  // Album History and Singles are catalogue lists: a row is a search term, not a
+  // library song, so the old preview button was the only thing that saved audio.
+  // Both lists now offer the song itself through the same on-device converter a
+  // Spotify link uses. The enhancer runs on every popup open, so a body from the
+  // 24-hour cache gets the controls too, not only a freshly fetched list.
+  window.__scWirePopupDownloads = function(bEl){
+    if(!bEl) return;
+    if(typeof SC_IS_PLAY !== 'undefined' && SC_IS_PLAY) return;
+    Array.prototype.forEach.call(bEl.querySelectorAll('.dp-track[data-si]'), function(row){
+      if(row.querySelector('.dp-si-dl')) return;
+      var d = document.createElement('span');
+      d.className = 'dp-si-dl';
+      d.title = 'Download this song';
+      d.textContent = '\u2b07';
+      d.style.cssText = 'width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--coral);font-size:13px;cursor:pointer;flex-shrink:0;';
+      var x = row.querySelector('.dp-ah-x');
+      row.insertBefore(d, x || null);
+    });
+    Array.prototype.forEach.call(bEl.querySelectorAll('.dp-ah-albums'), function(list){
+      // Only the album's OWN track list. The artist group is also a
+      // .dp-ah-albums and it contains every album's rows; a button there would
+      // download the whole artist instead of one album.
+      var al = list.closest('.dp-ah-album');
+      if(!al || al.querySelector('.dp-ah-albums') !== list) return;
+      if(!list.querySelector('.dp-ah-track') || list.querySelector('.ah-dl-album-full')) return;
+      var toolbar = list.firstElementChild;
+      if(!toolbar || !toolbar.querySelector('.ah-dl-album-btn')) return;
+      toolbar.style.flexWrap = 'wrap';
+      toolbar.style.rowGap = '6px';
+      var b = document.createElement('button');
+      b.className = 'ah-dl-album-full';
+      b.type = 'button';
+      b.textContent = '\u2b07 Download album';
+      b.style.cssText = 'padding:5px 12px;border-radius:8px;border:1px solid var(--coral);background:var(--coral);color:#161616;font-size:11px;font-weight:600;cursor:pointer;';
+      toolbar.appendChild(b);
+    });
+  };
+
+  // One single row: the row already carries the name, artist and art.
+  async function scDlSingleFromPopup(btn){
+    if(typeof SC_IS_PLAY !== 'undefined' && SC_IS_PLAY) return;
+    var row = btn && btn.closest ? btn.closest('.dp-track[data-si]') : null;
+    if(!row) return;
+    var name = row.getAttribute('data-trackname') || '';
+    if(!name){ toast('This row has no song name.', 3000); return; }
+    var artist = row.getAttribute('data-artist') || '';
+    if(!artist){
+      var g = row.closest('.dp-ah-artist');
+      var h = g && g.querySelector('.dp-ah-artist-hdr');
+      var t = h && h.querySelector('span[style*="flex:1"]');
+      artist = t ? (t.textContent || '').trim() : '';
+    }
+    var r = {
+      trackName: name,
+      artistName: artist,
+      collectionName: row.getAttribute('data-albumname') || '',
+      artworkUrl100: row.getAttribute('data-art') || '',
+      releaseDate: '', primaryGenreName: '', trackTimeMillis: 0
+    };
+    var old = btn.textContent;
+    btn.textContent = '\u2026'; btn.style.opacity = '0.5';
+    try{ await window.__scSaveDiscoverTrack(r, null); }
+    catch(e){ toast('Download failed \u2014 ' + ((e && e.message) || 'try again.'), 3500); }
+    finally{ btn.textContent = old; btn.style.opacity = ''; }
+  }
+
+  // One whole album: every loaded track, one after another, with a count on the
+  // button. The tracks are only in the DOM after the album is expanded.
+  async function scDlAlbumFromPopup(btn){
+    if(typeof SC_IS_PLAY !== 'undefined' && SC_IS_PLAY) return;
+    if(!btn || btn.dataset.busy) return;
+    var list = btn.closest('.dp-ah-albums');
+    var al = btn.closest('.dp-ah-album');
+    var rows = list ? list.querySelectorAll('.dp-ah-track') : [];
+    if(!al || !rows.length){ toast('Open the album first \u2014 its songs are not loaded yet.', 3000); return; }
+    var hdr = al.querySelector('.dp-ah-album-hdr');
+    var albumName = hdr ? (hdr.getAttribute('data-album') || '') : '';
+    var artistName = hdr ? (hdr.getAttribute('data-artist') || '') : '';
+    var art = '';
+    var artDiv = hdr ? hdr.querySelector('div[style*="background-image"]') : null;
+    if(artDiv){
+      var m = String(artDiv.style.backgroundImage || '').match(/url\(["']?(.*?)["']?\)/);
+      if(m) art = m[1];
+    }
+    var items = [];
+    Array.prototype.forEach.call(rows, function(row){
+      var name = row.getAttribute('data-trackname') || '';
+      if(!name) return;
+      items.push({
+        trackName: name,
+        artistName: row.getAttribute('data-artist') || artistName,
+        collectionName: row.getAttribute('data-albumname') || albumName,
+        artworkUrl100: row.getAttribute('data-art') || art,
+        releaseDate: '', primaryGenreName: '', trackTimeMillis: 0
+      });
+    });
+    if(!items.length){ toast('No songs to download in this album.', 3000); return; }
+    btn.dataset.busy = '1'; btn.disabled = true;
+    var ok = 0, fail = 0;
+    for(var i = 0; i < items.length; i++){
+      btn.textContent = 'Downloading ' + (i + 1) + '/' + items.length + '\u2026';
+      var good = false;
+      try{ good = await window.__scSaveDiscoverTrack(items[i], null); }catch(_e){ good = false; }
+      if(good) ok++; else fail++;
+    }
+    delete btn.dataset.busy; btn.disabled = false;
+    btn.textContent = '\u2b07 Download album';
+    toast('Album download finished \u2014 ' + ok + ' song' + (ok === 1 ? '' : 's') + ' added' + (fail ? ', ' + fail + ' failed' : ''), 4000);
+  }
+
 function openDiscoverPopup(title, bodyHTML, subtitle){
   // The single choke point every popup body travels through. The cache below is
   // written from this same body, so a list saved by an older build is cleaned as
@@ -69394,6 +69528,8 @@ function openDiscoverPopup(title, bodyHTML, subtitle){
           });
         };
       }catch(_eSinglesWire){}
+      // 91.7 - cached bodies get the download controls too.
+      try{ if(typeof window.__scWirePopupDownloads === 'function') window.__scWirePopupDownloads(bEl); }catch(_eDlWire){}
   // Fetch latest's New Releases popup carries two tabs — "All releases" and
   // "Upcoming releases" — injected at open time like the search bar below, so
   // a popup reopened from its cache after an offline check gets them freshly
@@ -69734,7 +69870,7 @@ window.__refetchSingles = async function(){
       html += '<div style="width:36px;height:36px;border-radius:6px;background-size:cover;background-position:center;flex-shrink:0;overflow:hidden;' + (sart ? 'background-image:url(' + window.cssUrl(sart) + ');' : 'background:var(--bg);') + '"></div>';
       html += '<div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + window.escapeHtml(sr.trackName) + '</div>';
       html += '<div style="font-size:11px;color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + window.escapeHtml(sr.artistName || artist) + (srelDate ? ' \u00b7 ' + srelDate : '') + '</div></div>';
-      html += '<span class="dp-ah-x" data-si="' + ki + '-' + sri + '" data-tid="' + escapeHtml(String(sr.trackId || sr.collectionId || '')) + '" data-tname="' + escapeHtml(sr.trackName) + '" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--ink-dim);font-size:14px;cursor:pointer;flex-shrink:0;">\u00d7</span>';
+      html += '<span class="dp-si-dl" title="Download this song" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--coral);font-size:13px;cursor:pointer;flex-shrink:0;">⬇</span><span class="dp-ah-x" data-si="' + ki + '-' + sri + '" data-tid="' + escapeHtml(String(sr.trackId || sr.collectionId || '')) + '" data-tname="' + escapeHtml(sr.trackName) + '" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--ink-dim);font-size:14px;cursor:pointer;flex-shrink:0;">\u00d7</span>';
       html += '</div>';
     }
     // Then the rows this artist already had, in the order they were saved: a
@@ -69801,7 +69937,7 @@ if(!document._scSingleRowDelegated){
   document.addEventListener('click', function(e){
     var row = e.target && e.target.closest ? e.target.closest('#discPopupBody .dp-track[data-si]') : null;
     if(!row) return;
-    if(e.target.closest && (e.target.closest('.dp-ah-x') || e.target.closest('.dp-track-play') || e.target.closest('button,a[href]'))) return;
+    if(e.target.closest && (e.target.closest('.dp-ah-x') || e.target.closest('.dp-si-dl') || e.target.closest('.dp-track-play') || e.target.closest('button,a[href]'))) return;
     var q = row.dataset.search || '';
     if(!q) return;
     e.preventDefault();
@@ -69847,7 +69983,7 @@ if(!document._scAhTrackDelegated){
   document.addEventListener('click', function(e){
     var row = e.target && e.target.closest ? e.target.closest('#discPopupBody .dp-ah-track') : null;
     if(!row) return;
-    if(e.target.closest && (e.target.closest('.ah-dl-track') || e.target.closest('.ah-remove-album-btn') || e.target.closest('.ah-dl-album-btn') || e.target.closest('button,a[href],input,select'))) return;
+    if(e.target.closest && (e.target.closest('.ah-dl-track') || e.target.closest('.ah-dl-album-full') || e.target.closest('.ah-remove-album-btn') || e.target.closest('.ah-dl-album-btn') || e.target.closest('button,a[href],input,select'))) return;
     var q = row.dataset.search || '';
     if(!q) return;
     e.preventDefault();
@@ -69857,6 +69993,22 @@ if(!document._scAhTrackDelegated){
     closeDiscoverPopup();
   });
 }
+
+
+  // 91.7 - one delegated press for both download controls. Capture phase: the
+  // single row's own search handler is a bubble listener, so a download press
+  // must stop here and never also open Discover.
+  if(!document._scPopupDlDelegated){
+    document._scPopupDlDelegated = true;
+    document.addEventListener('click', function(e){
+      var b = e.target && e.target.closest ? e.target.closest('#discPopupBody .ah-dl-album-full, #discPopupBody .dp-si-dl') : null;
+      if(!b) return;
+      e.preventDefault(); e.stopPropagation();
+      if(typeof SC_IS_PLAY !== 'undefined' && SC_IS_PLAY) return;
+      if(b.classList.contains('ah-dl-album-full')) scDlAlbumFromPopup(b);
+      else scDlSingleFromPopup(b);
+    }, true);
+  }
 
 // Re-count Singles groups + popup subtitle straight from the DOM (used after a
 // remove/undo so counts stay right even when the popup came from cache).
@@ -69934,7 +70086,7 @@ window.__singlesRowsHTML = function(artist, singles, ki){
     r += '<div style="width:36px;height:36px;border-radius:6px;background-size:cover;background-position:center;flex-shrink:0;overflow:hidden;' + (sart ? 'background-image:url(' + window.cssUrl(sart) + ');' : 'background:var(--bg);') + '"></div>';
     r += '<div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + window.escapeHtml(sr.trackName) + '</div>';
     r += '<div style="font-size:11px;color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + window.escapeHtml(sr.artistName || artist) + (srelDate ? ' \u00b7 ' + srelDate : '') + '</div></div>';
-    r += '<span class="dp-ah-x" data-si="' + ki + '-' + sri + '" data-tid="' + window.escapeHtml(String(sr.trackId || sr.collectionId || '')) + '" data-tname="' + window.escapeHtml(sr.trackName) + '" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--ink-dim);font-size:14px;cursor:pointer;flex-shrink:0;">\u00d7</span>';
+    r += '<span class="dp-si-dl" title="Download this song" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--coral);font-size:13px;cursor:pointer;flex-shrink:0;">⬇</span><span class="dp-ah-x" data-si="' + ki + '-' + sri + '" data-tid="' + window.escapeHtml(String(sr.trackId || sr.collectionId || '')) + '" data-tname="' + window.escapeHtml(sr.trackName) + '" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,0.05);color:var(--ink-dim);font-size:14px;cursor:pointer;flex-shrink:0;">\u00d7</span>';
     r += '</div>';
   }
   return r;
