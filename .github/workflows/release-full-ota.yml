@@ -1,0 +1,66 @@
+name: Release full OTA
+
+# A page-only release for the full app. It applies the 91.7 download patch and
+# the 91.7.1 crash fix, rebuilds ONLY ota/, and writes dev/full-only-release so
+# deploy.yml never rebuilds ota-play/ from this page. Regular SideCut stays on
+# its own channel and gets no update.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, e.g. 91.7.1'
+        required: true
+        default: '91.7.1'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply the page patches
+        run: |
+          set -euo pipefail
+          python3 dev/patch-917.py
+          python3 dev/patch-9171.py
+      - name: Mark this release full-only
+        run: |
+          printf '%s\n' '${{ inputs.version }}' > dev/full-only-release
+          cat dev/full-only-release
+      - name: Rebuild the full OTA to a true fixed point
+        run: |
+          set -euo pipefail
+          for pass in 1 2 3 4 5 6; do
+            cp updates.json manifest.json
+            node dev/ota-bundle.mjs
+            if node dev/ota-bundle.mjs --check > /dev/null 2>&1; then
+              echo "OTA: full fixed point reached on pass $pass"
+              break
+            fi
+          done
+          cp updates.json manifest.json
+          node dev/ota-bundle.mjs --check
+          node -p "JSON.stringify(require('./ota/updates.json'), null, 1)"
+      - name: Record the release
+        run: python3 dev/release-record.py
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          V='${{ inputs.version }}'
+          git config user.name 'SideCut release'
+          git config user.email 'actions@github.com'
+          git add -A
+          git status --porcelain
+          stray=$(git status --porcelain | awk '{print $NF}' | grep -vE '^(dev/|ota/|ota-play/|index\.html$|sw\.js$|manifest\.json$|updates\.json$|AGENTS\.md$)' || true)
+          if [ -n "$stray" ]; then
+            echo "::error::unexpected path(s) in the release commit: $stray"
+            exit 1
+          fi
+          TITLE=$(grep -oE "\{ version: '$V', date: '[^']*', title: '[^']*'" index.html | head -1 | sed -E "s/.*title: '//; s/'$//")
+          [ -n "$TITLE" ] || TITLE="$V"
+          git commit -m "Release $V - $TITLE"
+          git push
