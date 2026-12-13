@@ -1,17 +1,20 @@
 name: Release full OTA
 
-# A page-only release for the full app. It applies the 91.7.2 patch (the pooled,
-# background, retrying download run) on top of the 91.7 and 91.7.1 page that main
-# already carries, rebuilds ONLY ota/, and writes dev/full-only-release so
-# deploy.yml never rebuilds ota-play/ from this page. Regular SideCut stays on
-# its own channel and gets no update.
+# A page-only release for the full app. It puts the requested patch on top of
+# the page main already carries, rebuilds ONLY ota/, and writes
+# dev/full-only-release so deploy.yml never rebuilds ota-play/ from this page.
+# Regular SideCut stays on its own channel and gets no update.
+#
+# The patch step is written to run more than once: each patch is applied only
+# when the page is still the version before it, so a re-dispatch is a no-op
+# instead of a hard failure.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version, e.g. 91.7.1'
+        description: 'Version, e.g. 91.7.3'
         required: true
-        default: '91.7.1'
+        default: '91.7.3'
 
 permissions:
   contents: write
@@ -23,16 +26,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Apply the page patch
+      - name: Apply the page patches
         run: |
           set -euo pipefail
-          # main already carries 91.7 and 91.7.1 (dev/patch-917.py and
-          # dev/patch-9171.py ran in the earlier releases and are kept for a page
-          # older than 91.7), so this run puts 91.7.2 on top of them. Those two
-          # patches are not idempotent on an already-patched page and would stop
-          # this step; the guard names the page they produced.
-          grep -q "const APP_VERSION = '91.7.1';" index.html
-          python3 dev/patch-9172.py
+          # 91.7 and 91.7.1 are already on main; those two patches are not
+          # idempotent on an already-patched page, so each runs only against the
+          # version it was written for.
+          if grep -q "const APP_VERSION = '91.7.1';" index.html; then
+            python3 dev/patch-9172.py
+          fi
+          grep -q "const APP_VERSION = '91.7.2';" index.html
+          python3 dev/patch-9173.py
+          python3 dev/patch-9173.py --check
+          node dev/check-9172.cjs
+          node dev/check-9173.cjs
       - name: Mark this release full-only
         run: |
           printf '%s\n' '${{ inputs.version }}' > dev/full-only-release
