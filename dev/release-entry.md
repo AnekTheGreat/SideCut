@@ -1,31 +1,13 @@
-## 91.7 ({{STAMP}}): Album History downloads a whole album, and Singles downloads a song
+## 91.7.1 ({{STAMP}}): the update no longer crashes the app when it loads
 
-**ALBUM HISTORY HAD A PREVIEW BUTTON AND NOTHING ELSE.** An expanded album listed its songs and offered
-"Download preview" - 30 seconds of each track. The full app now also has **Download album**: it walks the
-loaded track list, saves every song through the same on-device converter a Spotify link uses, and puts each
-finished file in the library. The button counts the songs as it goes and says when the run is done.
+**THE CRASH.** 91.7 published `window.__scDuckMaster` with `Object.defineProperty` and no `configurable` flag. The 91.6.2 page had already defined the same property in the same window, so the 91.7 page threw `TypeError: Cannot redefine property: __scDuckMaster` during startup. The app rolled the update back, and rolling forward hit the same throw.
 
-**SINGLES HAD NO DOWNLOAD AT ALL.** Every song row in Singles now carries a download button. It saves
-that one song through the same converter and adds it to the library. It is not a preview.
+**THE FIX.** The property is defined only when it is absent, and the new definition is `configurable`. A page that runs over a page that already has the property now skips the definition instead of throwing. No reader of the property is affected.
 
-**BOTH CONTROLS ARE FOR THE FULL BUILD ONLY.** `SC_IS_PLAY` gates the enhancer and both actions, and the
-Play build hides the two new classes. The Play page has no new button and no new download path. The
-existing preview button is untouched.
-
-**CACHED LISTS GET THE CONTROLS TOO.** Album History and Singles can open from their 24-hour saved body.
-The popup enhancer runs on every open, so a saved list gets the album button and the per-song button even
-when it was written before this release. The album button is added only to the album's own track list, not
-to the artist group above it, so it downloads one album and not every album by that artist.
+**WHAT YOU KEEP.** The 91.7 download buttons are still here: Download album in an expanded Album History album, and a download button on every Singles row.
 
 ### What was checked, and what was not
 
-Checked: `python3 dev/patch-917.py` applies to the 91.6.2 page and its `--check` passes after the run
-(one release patch, idempotent). All seven inline scripts parse. A jsdom drive against the shipped popup
-code added one album button and one single button, ran one song from a single row, ran two tracks from an
-album, and refused to add either button with `SC_IS_PLAY` true. The live full page (`?full=1`, v91.7)
-showed one album button, one single button, a wrapped album toolbar and no `.sc-play-build` class; the
-album press called the converter for both tracks and restored the button. **Not checked on a phone:** the
-converter was stubbed in these drives, so a real download was not run on a device.
+Checked: `dev/patch-9171.py` applies to the 91.7 page and `--check` passes after it; all seven inline scripts parse; the live full page loads at 91.7.1 and `__scDuckMaster` is configurable; a second `defineProperty` succeeds; a non-configurable definition from an older page does not throw. **Not checked on a phone:** the OTA install itself was not run on a device.
 
-Bundles on this release, both channels rebuilt to their fixed point: `ota/update.zip`
-**{{ROOT}} bytes**, `ota-play/update.zip` **{{PLAY}} bytes**.
+Bundles on this release, both channels as they stand: `ota/update.zip` **{{ROOT}} bytes**, `ota-play/update.zip` **{{PLAY}} bytes**.
