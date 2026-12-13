@@ -1,7 +1,8 @@
 name: Release full OTA
 
-# A page-only release for the full app. It applies the 91.7 download patch and
-# the 91.7.1 crash fix, rebuilds ONLY ota/, and writes dev/full-only-release so
+# A page-only release for the full app. It applies the 91.7.2 patch (the pooled,
+# background, retrying download run) on top of the 91.7 and 91.7.1 page that main
+# already carries, rebuilds ONLY ota/, and writes dev/full-only-release so
 # deploy.yml never rebuilds ota-play/ from this page. Regular SideCut stays on
 # its own channel and gets no update.
 on:
@@ -22,11 +23,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Apply the page patches
+      - name: Apply the page patch
         run: |
           set -euo pipefail
-          python3 dev/patch-917.py
-          python3 dev/patch-9171.py
+          # main already carries 91.7 and 91.7.1 (dev/patch-917.py and
+          # dev/patch-9171.py ran in the earlier releases and are kept for a page
+          # older than 91.7), so this run puts 91.7.2 on top of them. Those two
+          # patches are not idempotent on an already-patched page and would stop
+          # this step; the guard names the page they produced.
+          grep -q "const APP_VERSION = '91.7.1';" index.html
+          python3 dev/patch-9172.py
       - name: Mark this release full-only
         run: |
           printf '%s\n' '${{ inputs.version }}' > dev/full-only-release
