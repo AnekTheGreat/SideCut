@@ -45,3 +45,5 @@ answered 206 with 1 MiB, and `decodeAudioData` gave a 235 s buffer - within 2 s 
 Not checked: the phone. No download was run on the device after this release, and the archive fallback was not
 driven through the app's own library write on a device. The bot check itself was measured here, not on the
 owner's network - if the owner's network is NOT flagged, the app behaves exactly as 91.7.2 did.
+
+Bundles on this release: `ota/update.zip` **{{ROOT}} bytes**, `ota-play/update.zip` **{{PLAY}} bytes** (unchanged at 91.6.2).
