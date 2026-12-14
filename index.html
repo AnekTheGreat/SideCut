@@ -26697,13 +26697,14 @@ function startLyricsAutoScroll(keepPos, noReset) {
 
     const allPlayedTracks = allTracks.filter(t => t.playCount > 0).sort((a,b) => (b.playCount||0) - (a.playCount||0));
 
-    // Top artists
-    const artistCounts = {};
-    allTracks.forEach(t => {
-      if(!t.artist || !t.playCount) return;
-      artistCounts[t.artist] = (artistCounts[t.artist] || 0) + t.playCount;
-    });
-    const topArtists = Object.entries(artistCounts).sort((a,b) => b[1]-a[1]).slice(0, 5);
+    // Top artists - 92.0.0 counts one line per person, the same as the bubble.
+    const topArtists = (typeof window.scArtistTotals === 'function')
+      ? window.scArtistTotals(allTracks).slice(0, 5)
+      : (() => {
+          const artistCounts = {};
+          allTracks.forEach(t => { if(t.artist && t.playCount) artistCounts[t.artist] = (artistCounts[t.artist] || 0) + t.playCount; });
+          return Object.entries(artistCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+        })();
 
     const genreCounts = {};
     allTracks.forEach(t => {
@@ -27308,7 +27309,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.7.11';
+  const APP_VERSION = '92.0.0';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28152,6 +28153,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '92.0.0', date: 'December 14, 2026', title: 'Top artists counts people, not spellings', items: [
+      'The same artist is one line now: "BK, Arsh Heer" and "BK" are BK, "Sukha", "SUKHA" and "Sukha Prodgk" are Sukha.',
+      'The list learns the producer names from the credits already in your library, so a producer tag is not counted as an artist.',
+      'Tapping a name shows every song that person is on, not only the ones tagged exactly that way.',
+      'Both builds: the full app and the regular app get this in 92.0.0.'
+    ] },
     { version: '91.7.11', date: 'December 14, 2026', title: 'A song that does not save now says why', items: [
       '[FULL] When a song does not save, the small strip says why in one word - blocked, no source - and a tap lists every song that did not land with its own reason.',
       '[FULL] The reason is the word the converter gives, so a run can be reported instead of guessed at.',
@@ -58046,10 +58053,8 @@ function _renderAhFromData(artistAlbums){
       : 'Tap + Add songs above to import your music, then this page fills up with your stats.';
     try{ renderHomeHero(totalTracks); }catch(_eHero){}
 
-    // Top artists (preview: top 1).
-    const artistCounts = {};
-    allTracks.forEach(t => { if(t.artist && t.playCount) artistCounts[t.artist] = (artistCounts[t.artist]||0) + t.playCount; });
-    const topArtists = Object.entries(artistCounts).sort((a,b)=>b[1]-a[1]).slice(0,5);
+    // Top artists (preview: top 1). 92.0.0 - one line per person.
+    const topArtists = window.scArtistTotals(allTracks).slice(0, 5);
     const topArtistPreview = topArtists.length ? escapeHtml(topArtists[0][0]) : '—';
 
     // Most played song (preview).
@@ -58840,8 +58845,90 @@ function _renderAhFromData(artistAlbums){
   function hbSongSize(t){ return hbMb(t && t.file ? t.file.size : 0); }
   // Every song this artist has, most played first. Ties fall back to the title so
   // the list is stable between two opens rather than reordering itself.
+  // 92.0.0 - ONE PERSON, ONE NAME IN THE TOP ARTISTS LIST.
+  // A track's artist tag often carries the producer with it: "Karan Aujla, Ikky",
+  // "BK, Arsh Heer", or glued on with no comma at all - "Sukha Prodgk". Every
+  // spelling was counted as a different person, so one artist filled half the
+  // list. This learns the producer names out of the comma credits in the same
+  // library, then counts every song under the artist it belongs to.
+  // The patterns are built from a char code so this file carries no escapes.
+  var SC_BS = String.fromCharCode(92);
+  var SC_WS = new RegExp(SC_BS + 's+', 'g');
+  var SC_CREDIT = new RegExp('[,&]|' + SC_BS + 's+(feat|ft)' + SC_BS + 's*[.]?' + SC_BS + 's+|' + SC_BS + 's+with' + SC_BS + 's+', 'i');
+  var SC_JUNK = new RegExp('[^a-z0-9 ]+', 'g');
+  var SC_PLAIN = new RegExp('[^a-z0-9]', 'g');
+  function scProducerSet(tracks){
+    var set = Object.create(null);
+    function add(s){
+      s = String(s || '').toLowerCase().replace(SC_JUNK, ' ').replace(SC_WS, ' ').trim();
+      if(s) set[s] = 1;
+    }
+    (tracks || []).forEach(function(t){
+      var a = String((t && t.artist) || '');
+      var parts = a.split(SC_CREDIT);
+      if(parts.length < 2) return;
+      parts.slice(1).forEach(add);
+    });
+    return set;
+  }
+  // The artist of one credit: the part before the first credit separator, minus
+  // a producer name that was glued on without one.
+  function scArtistOf(name, producers){
+    var raw = String(name || '').trim();
+    if(!raw) return '';
+    var first = raw.split(SC_CREDIT)[0].trim() || raw;
+    var parts = first.split(SC_WS).filter(Boolean);
+    while(parts.length > 1){
+      var last = parts[parts.length - 1].toLowerCase().replace(SC_PLAIN, '');
+      if(!last || !producers[last]) break;
+      parts.pop();
+    }
+    return parts.join(' ').trim() || first;
+  }
+  // Every played song, one line per person, biggest first.
+  function scArtistTotals(tracks){
+    var list = tracks || [];
+    var producers = scProducerSet(list);
+    var perKey = Object.create(null);
+    list.forEach(function(t){
+      if(!t || !t.artist || !t.playCount) return;
+      var artist = scArtistOf(t.artist, producers);
+      var key = artist.toLowerCase().replace(SC_WS, ' ').trim();
+      if(!key) return;
+      var row = perKey[key];
+      if(!row){ row = perKey[key] = { count: 0, names: Object.create(null) }; }
+      row.count += t.playCount;
+      row.names[artist] = (row.names[artist] || 0) + t.playCount;
+    });
+    var out = [];
+    Object.keys(perKey).forEach(function(key){
+      var row = perKey[key];
+      var best = '', bestCount = -1, bestCaps = true;
+      Object.keys(row.names).forEach(function(nm){
+        var c = row.names[nm];
+        var caps = nm === nm.toUpperCase() && nm !== nm.toLowerCase();
+        // The spelling with the most plays names the line; on a tie the normal
+        // spelling wins over the all-caps one ("Sukha", never "SUKHA").
+        if(c > bestCount || (c === bestCount && bestCaps && !caps)){ best = nm; bestCount = c; bestCaps = caps; }
+      });
+      out.push([best || key, row.count]);
+    });
+    out.sort(function(a, b){ return b[1] - a[1] || String(a[0]).localeCompare(String(b[0])); });
+    return out;
+  }
+  window.scArtistTotals = scArtistTotals;
+  window.scArtistKey = function(name){
+    return scArtistOf(name, scProducerSet(typeof allTracks !== 'undefined' ? allTracks : []))
+      .toLowerCase().replace(SC_WS, ' ').trim();
+  };
   function hbArtistSongs(name){
-    return allTracks.filter(function(t){ return t.artist === name; })
+    // 92.0.0 - the name in the list is a person, not one exact tag: "BK" also
+    // finds "BK, Arsh Heer", and "Sukha" also finds "Sukha Prodgk".
+    var wantKey = (typeof window.scArtistKey === 'function') ? window.scArtistKey(name) : '';
+    return allTracks.filter(function(t){
+      if(!wantKey) return t.artist === name;
+      return (typeof window.scArtistKey === 'function' ? window.scArtistKey(t.artist) : t.artist) === wantKey;
+    })
       .sort(function(a, b){
         return (b.playCount || 0) - (a.playCount || 0)
           || String(a.name || '').localeCompare(String(b.name || ''));
@@ -59048,9 +59135,8 @@ function _renderAhFromData(artistAlbums){
     }
     else if(kind === 'artists'){
       ico.textContent = '🎤'; title.textContent = 'Top artists';
-      const artistCounts = {};
-      allTracks.forEach(t => { if(t.artist && t.playCount) artistCounts[t.artist] = (artistCounts[t.artist]||0) + t.playCount; });
-      const topArtists = Object.entries(artistCounts).sort((a,b)=>b[1]-a[1]).slice(0, 12);
+      // 92.0.0 - one line per person: a producer credit is not a second artist.
+      const topArtists = window.scArtistTotals(allTracks).slice(0, 12);
       body.innerHTML = topArtists.length
         ? topArtists.map(([a,c],i) => `<div class="hb-list-row hb-artist-row" data-artist="${escapeHtml(a)}"><span class="hb-list-name">${i+1}. ${escapeHtml(a)}</span><span class="hb-list-count">${c}×</span></div>`).join('')
           + `<div style="font-size:11.5px; color:var(--ink-dim); margin-top:10px;">Tap an artist to see their songs and how much space each one takes.</div>`
