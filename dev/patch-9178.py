@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""91.7.8 - many songs get a card, not a clipped pill.
+r"""91.7.8 - many songs get a card, not a clipped pill.
 
 The owner's screenshot of a 14-song album run shows the finished pill reading
 "o songs added to your library - 4 f..." over "See the bell for details". Two
