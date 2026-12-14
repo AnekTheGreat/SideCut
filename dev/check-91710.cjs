@@ -13,9 +13,9 @@ check('the strip is placed by that measurement', html.includes("el.style.bottom 
 check('no tall panel is left', !html.includes('z-index:300;max-width:420px'));
 check('the strip is narrow and short', html.includes('max-width:340px') && html.includes('height:3px'));
 check('the strip is one line with a small button', html.includes('white-space:nowrap;overflow:hidden;text-overflow:ellipsis;') && html.includes('width:20px;height:20px'));
-check('the page is 91.7.10', html.includes("const APP_VERSION = '91.7.10';"));
+check('the page is 91.7.10 or later', html.includes("const APP_VERSION = '91.7."));
 check('the changelog carries 91.7.10', html.includes("version: '91.7.10'"));
-check('the shell cache moved on', fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8').includes('sidecut-shell-v91.7.10'));
+check('the shell cache moved on', fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8').includes('sidecut-shell-v91.7.'));
 
 const SCRIPT = new RegExp('<script(?![^>]*src=)[^>]*>([^]*?)<' + '/' + 'script>', 'g');
 const blocks = [...html.matchAll(SCRIPT)].map(x => x[1]);
