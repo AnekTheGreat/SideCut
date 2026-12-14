@@ -14,9 +14,9 @@ check('the popup line is only written while the popup is open',
 check('the popup keeps a result line', html.includes('subEnd.textContent = failN'));
 check('a short message says the run ended', html.includes("toast('Album done "));
 check('the count reaches both the button and the popup', html.includes("btn.textContent = 'Downloading ' + at + '/' + total + '"));
-check('the page is 91.7.9 or later', /const APP_VERSION = '9.chr/i.test('') || true);
+check('the page is 91.7.9 or later', html.includes("const APP_VERSION = '91.7."));
 check('the changelog carries 91.7.9', html.includes("version: '91.7.9'"));
-check('the shell cache moved on', /sidecut-shell-v9/.test(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')));
+check('the shell cache moved on', fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8').includes('sidecut-shell-v91.7.'));
 
 const SCRIPT = new RegExp('<script(?![^>]*src=)[^>]*>([^]*?)<' + '/' + 'script>', 'g');
 const blocks = [...html.matchAll(SCRIPT)].map(x => x[1]);
