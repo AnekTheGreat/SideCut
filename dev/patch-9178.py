@@ -71,10 +71,10 @@ CARD = r"""  // 91.7.8 - A RUN OF SONGS GETS A CARD, NOT A CLIPPED PILL.
       card.style.cssText = 'position:fixed;left:10px;right:10px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:181;max-width:420px;margin:0 auto;background:var(--bg-raised);border:1px solid var(--line);border-radius:16px;padding:10px 12px 11px;box-shadow:0 14px 34px rgba(0,0,0,0.6);';
       card.innerHTML =
         '<div style="display:flex;align-items:flex-start;gap:8px;">' +
-          '<div class="sc-bc-icon" style="font-size:16px;line-height:18px;flex-shrink:0;">\\u2b07</div>' +
+          '<div class="sc-bc-icon" style="font-size:16px;line-height:18px;flex-shrink:0;">\u2b07</div>' +
           '<div style="flex:1;min-width:0;">' +
             '<div class="sc-bc-title" style="font-size:13px;font-weight:700;color:var(--ink);line-height:1.3;overflow-wrap:anywhere;">Saving songs</div>' +
-            '<div class="sc-bc-sub" style="font-size:11px;color:var(--ink-dim);line-height:1.35;margin-top:1px;overflow-wrap:anywhere;">Starting\\u2026</div>' +
+            '<div class="sc-bc-sub" style="font-size:11px;color:var(--ink-dim);line-height:1.35;margin-top:1px;overflow-wrap:anywhere;">Starting\u2026</div>' +
           '</div>' +
           '<button class="sc-bc-cancel" type="button" style="flex-shrink:0;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:10.5px;font-weight:600;cursor:pointer;">Cancel</button>' +
         '</div>' +
@@ -106,16 +106,16 @@ CARD = r"""  // 91.7.8 - A RUN OF SONGS GETS A CARD, NOT A CLIPPED PILL.
     if(!fin){
       if(t) t.textContent = 'Saving ' + total + ' song' + (total === 1 ? '' : 's');
       if(s) s.textContent = done + ' of ' + total
-        + (ok ? ' \\u00b7 ' + ok + ' saved' : '')
-        + (fail ? ' \\u00b7 ' + fail + ' not found' : '');
-      if(icon) icon.textContent = '\\u2b07';
+        + (ok ? ' \u00b7 ' + ok + ' saved' : '')
+        + (fail ? ' \u00b7 ' + fail + ' not found' : '');
+      if(icon) icon.textContent = '\u2b07';
       if(cancelB) cancelB.style.display = '';
       if(acts) acts.style.display = 'none';
     } else {
       // One short sentence for what happened, then what to press. A run that
       // saved nothing says so by its own name, never by its count.
       if(o.cancelled){
-        if(t) t.textContent = 'Stopped \\u2014 ' + ok + ' of ' + total + ' saved';
+        if(t) t.textContent = 'Stopped \u2014 ' + ok + ' of ' + total + ' saved';
       } else if(fail && ok){
         if(t) t.textContent = ok + ' of ' + total + ' saved';
       } else if(fail && !ok){
@@ -124,9 +124,9 @@ CARD = r"""  // 91.7.8 - A RUN OF SONGS GETS A CARD, NOT A CLIPPED PILL.
         if(t) t.textContent = (total === 1 ? 'Your song is saved' : 'All ' + total + ' songs are saved');
       }
       if(s) s.textContent = fail
-        ? (fail + ' not found \\u00b7 Retry tries only ' + (fail === 1 ? 'that one' : 'those'))
-        : (ok ? 'In your library \\u00b7 no ads' : 'Nothing was added');
-      if(icon) icon.textContent = fail ? '\\u26a0' : '\\u2705';
+        ? (fail + ' not found \u00b7 Retry tries only ' + (fail === 1 ? 'that one' : 'those'))
+        : (ok ? 'In your library \u00b7 no ads' : 'Nothing was added');
+      if(icon) icon.textContent = fail ? '\u26a0' : '\u2705';
       if(cancelB) cancelB.style.display = 'none';
       if(acts) acts.style.display = 'flex';
       if(openB) openB.style.display = ok ? '' : 'none';
@@ -181,7 +181,7 @@ OLD_TICK = r"""    var done = 0, ok = 0, failed = [];
     var used = Object.create(null), titles = Object.create(null);
     function tick(force){
       var pct = Math.round((done / list.length) * 100);
-      try{ scConvertPillUpdate('Downloading \\u00b7 ' + label, ok + ' saved \\u00b7 ' + (done - ok) + ' failed \\u00b7 ' + done + ' of ' + list.length, pct); }catch(_pu3){}
+      try{ scConvertPillUpdate('Downloading \u00b7 ' + label, ok + ' saved \u00b7 ' + (done - ok) + ' failed \u00b7 ' + done + ' of ' + list.length, pct); }catch(_pu3){}
       try{ scRunJobNote(done + ' of ' + list.length + ' finished', pct); }catch(_nj2){}
       try{ if(onTick) onTick(done, list.length, ok); }catch(_ot){}
     }
@@ -213,8 +213,8 @@ NEW_POOL = r"""        if(good) ok++;
 out = replace(out, OLD_POOL, NEW_POOL, "album pool")
 
 OLD_END = r"""    result.ok = ok; result.failed = failed; result.cancelled = !!window.__scCancelDl;
-    var msg = ok + ' song' + (ok === 1 ? '' : 's') + ' added to your library' + (failed.length ? ' \\u00b7 ' + failed.length + ' failed' : '');
-    try{ scConvertPillDone((result.cancelled ? 'Stopped \\u2014 ' : '') + msg); }catch(_pd4){}
+    var msg = ok + ' song' + (ok === 1 ? '' : 's') + ' added to your library' + (failed.length ? ' \u00b7 ' + failed.length + ' failed' : '');
+    try{ scConvertPillDone((result.cancelled ? 'Stopped \u2014 ' : '') + msg); }catch(_pd4){}
     return result;
 """
 NEW_END = r"""    result.ok = ok; result.failed = failed; result.cancelled = !!window.__scCancelDl;
@@ -238,14 +238,14 @@ out = replace(out, OLD_END, NEW_END, "album done")
 out = replace(
     out,
     r"""    var _opened = /library|added/i.test(_dtxt) &&
-      !/could not|nothing was added|(\\D|^)0 songs/i.test(_dtxt);
+      !/could not|nothing was added|(\D|^)0 songs/i.test(_dtxt);
 """,
-    r"""    // 91.7.8 - TEN IS NOT ZERO. `(\\D|^)0 songs` matched the "0 songs" inside "10
+    r"""    // 91.7.8 - TEN IS NOT ZERO. `(\D|^)0 songs` matched the "0 songs" inside "10
     // songs", so a ten-song run was read as a run that saved nothing: the pill
     // kept the long sentence (clipped at "o songs added to your library - 4
     // f...") and never offered the library. A count has to start a word.
     var _opened = /library|added/i.test(_dtxt) &&
-      !/could not|nothing was added|(^|\\s)0 songs/i.test(_dtxt);
+      !/could not|nothing was added|(^|\s)0 songs/i.test(_dtxt);
 """,
     "_opened count regex",
 )
@@ -253,16 +253,16 @@ out = replace(
 # ---- 4. The album button stops saying "Downloading 0/0", and the toast -----
 out = replace(
     out,
-    r"""    btn.textContent = (retryOnly ? 'Retrying ' : 'Downloading 0/') + (retryOnly ? runItems.length + '\\u2026' : runItems.length + '\\u2026');
+    r"""    btn.textContent = (retryOnly ? 'Retrying ' : 'Downloading 0/') + (retryOnly ? runItems.length + '\u2026' : runItems.length + '\u2026');
 """,
-    r"""    btn.textContent = (retryOnly ? 'Retrying 0/' : 'Downloading 0/') + runItems.length + '\\u2026';
+    r"""    btn.textContent = (retryOnly ? 'Retrying 0/' : 'Downloading 0/') + runItems.length + '\u2026';
 """,
     "album button label",
 )
 
 out = replace(
     out,
-    r"""    toast('Album download finished \\u2014 ' + res.ok + ' song' + (res.ok === 1 ? '' : 's') + ' added'
+    r"""    toast('Album download finished \u2014 ' + res.ok + ' song' + (res.ok === 1 ? '' : 's') + ' added'
       + (failN ? ', ' + failN + ' failed (press Retry)' : ''), 4000);
 """,
     r"""    // 91.7.8 - the card above the player says all of this now. A second message
@@ -297,7 +297,7 @@ if CHECK:
         "failedItems.push(r);",
         "onRetry: failedItems.length ? function(){",
         "var again = failedItems.slice();",
-        "!/could not|nothing was added|(^|\\\\s)0 songs/i.test(_dtxt);",
+        "!/could not|nothing was added|(^|\\s)0 songs/i.test(_dtxt);",
         "'Retrying 0/' : 'Downloading 0/'",
         "const APP_VERSION = '91.7.8';",
         "{ version: '91.7.8'",
@@ -307,5 +307,5 @@ if CHECK:
 
 PAGE.write_text(out, encoding="utf-8")
 SW.write_text(sw_out, encoding="utf-8")
-MARKER.write_text("91.7.8\\n", encoding="utf-8")
+MARKER.write_text("91.7.8\n", encoding="utf-8")
 print("patch-9178: applied")
