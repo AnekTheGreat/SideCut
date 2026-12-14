@@ -27309,7 +27309,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '92.1.0';
+  const APP_VERSION = '92.2.0';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28153,6 +28153,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '92.2.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.1.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.0.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '91.7.11', date: 'December 14, 2026', title: 'A song that does not save now says why', items: [
@@ -67331,6 +67332,34 @@ function _renderAhFromData(artistAlbums){
     //   3. the DECODED buffer's duration is the final gate — within 15s is
     //      exact; 15–60s is accepted only as the closest available cut (album
     //      vs single edit); a minute+ off is never saved under the right tags.
+    // 92.2.0 - A PLAN WITH NO LENGTH STILL HAS ONE. An album row sometimes
+    // arrives without a duration, and every gate below keyed on it was switched
+    // off: a short clip could be saved, and an exact-length source could not be
+    // recognised. The uploads the search already returned carry their own
+    // lengths, so the longest title-matching one is the reference when the plan
+    // has none.
+    //
+    // And a plan that is SHORT next to a full upload is a preview length, not a
+    // song length: a 0:57 "Intro" beside a 2:50 recording is the preview, and the
+    // full recording is what the app is asked for. The longer length is only
+    // believed when it is a plausible take of the same track - no more than four
+    // times the plan, plus 30 seconds - so an hour-long "album mix" in the
+    // results cannot make a 0:57 track impossible to save.
+    if(cands && cands.length){
+      var _topDur = 0;
+      for(var _ls = 0; _ls < Math.min(cands.length, 6); _ls++){
+        var _lc = cands[_ls];
+        if(!_lc) continue;
+        var _ld = Number(_lc.duration) || 0;
+        if(_ld < 45) continue;
+        if(!scTitleMatch(title, _lc.title, _lc.title)) continue;
+        if(_ld > _topDur) _topDur = _ld;
+      }
+      if(_topDur > 0){
+        if(!expectedSec) expectedSec = _topDur;
+        else if(expectedSec >= 30 && expectedSec < 120 && (_topDur - expectedSec) > 60 && _topDur <= expectedSec * 4 + 30) expectedSec = _topDur;
+      }
+    }
     var verified = [];
     // The claims are read right here so a guard can never fire for a run that
     // has none (a single save, or a test harness driving this function alone).
@@ -67392,10 +67421,20 @@ function _renderAhFromData(artistAlbums){
       var _iaUp = String(cands[ci].videoId || '').indexOf('ia:') === 0;
       var _iaTitleOk = !SC_IS_PLAY && _iaUp &&
         scArtistMatch(artist, pa.videoTitle, pa.videoTitle, pa.owner || cands[ci].owner, cands[ci].title);
-      if((scArtistMatch(artist, pa.author, pa.videoTitle, cands[ci].owner, cands[ci].title) || _iaTitleOk) &&
+      // 92.2.0 - A SILENT CHANNEL IS NOT A WRONG SONG. A small or regional
+      // artist's upload often sits on a channel that never prints the name, so
+      // the artist check refused the right recording and the song ended as
+      // "no matching source" while its upload was found every time. The title
+      // and the length are the only evidence such an upload offers, and both
+      // have to be exact: the same title, within 15 seconds of the real length.
+      // That pair is stronger evidence than a channel name, so it is accepted -
+      // and ranked LAST, after every source that also names the artist.
+      var _lenExact = (expectedSec > 0 && cSec > 0 && Math.abs(expectedSec - cSec) <= 15);
+      var _titleOnly = scTitleStrong(title, pa.videoTitle, cands[ci].title) && _lenExact;
+      if((scArtistMatch(artist, pa.author, pa.videoTitle, cands[ci].owner, cands[ci].title) || _iaTitleOk || _titleOnly) &&
          scTitleMatch(title, pa.videoTitle, cands[ci].title)){
         var _delta = (expectedSec > 0 && cSec > 0) ? Math.abs(expectedSec - cSec) : -1;
-        verified.push({ pa: pa, vid: cands[ci].videoId, delta: _delta, strong: scTitleStrong(title, pa.videoTitle, cands[ci].title), titleArtist: _iaTitleOk });
+        verified.push({ pa: pa, vid: cands[ci].videoId, delta: _delta, strong: scTitleStrong(title, pa.videoTitle, cands[ci].title), titleArtist: _iaTitleOk, titleOnly: _titleOnly, candSec: cSec });
         // 72.5 - a strong, full-length match is exactly what the ranking below
         // picks first, so there is nothing left for the remaining candidates to
         // change. This loop used to keep asking the player for up to ten of them.
@@ -67407,6 +67446,9 @@ function _renderAhFromData(artistAlbums){
     // seconds apart — so the upload that happened to rank first was accepted
     // for whichever song asked first: one track's audio under another's tags.
     verified.sort(function(a, b){
+      // 92.2.0 - the weakest evidence is tried last: a source whose channel says
+      // nothing at all about the artist.
+      if(!a.titleOnly !== !b.titleOnly) return a.titleOnly ? 1 : -1;
       // 91.7.6 - a source whose own channel names the artist outranks one that
       // only prints the name in its title, so the weaker evidence never spends
       // the decode budget ahead of the stronger one.
@@ -67414,7 +67456,7 @@ function _renderAhFromData(artistAlbums){
       if(!!a.strong !== !!b.strong) return a.strong ? -1 : 1;
       return ((a.delta === -1) ? 1e9 : a.delta) - ((b.delta === -1) ? 1e9 : b.delta);
     });
-    var dec = null, nearCut = null, nearDec = null, durationRejected = false, chosenCand = null;
+    var dec = null, nearCut = null, nearDec = null, durationRejected = false, shortRejected = false, chosenCand = null;
     for(var vi = 0; vi < verified.length && vi < 4; vi++){
       if(window.__scCancelDl){ scFail(runCtx, 'cancelled'); return null; }
       var entry = verified[vi];
@@ -67424,6 +67466,23 @@ function _renderAhFromData(artistAlbums){
       if(!decTry) continue;
       var bufSec = (decTry.buffer && decTry.buffer.duration) ? Number(decTry.buffer.duration) : 0;
       var bufDelta = (expectedSec > 0 && bufSec > 0) ? Math.abs(expectedSec - bufSec) : -1;
+      // 92.2.0 - A SHORT CLIP IS NOT A SONG. When the plan carried no length,
+      // this gate accepted the FIRST candidate whatever came out of it, so a
+      // 30-second preview - or a grab the source stopped early - was written
+      // under the track's own name. The source's own stated length is the
+      // reference now: the audio may not be more than 12 seconds shorter than
+      // the upload claims, and with no reference at all, nothing under 45
+      // seconds is a song. A short read is never kept as the "closest cut".
+      var refSec = expectedSec > 0 ? expectedSec
+        : ((Number(entry.candSec) || 0) || (Number(entry.pa && entry.pa.duration) || 0));
+      if(bufSec > 0 && refSec > 0 && (refSec - bufSec) > 12){
+        shortRejected = true;
+        continue;
+      }
+      if(bufSec > 0 && !refSec && bufSec < 45){
+        shortRejected = true;
+        continue;
+      }
       // scDurationOk is the single source of truth for "exact" (<=15s): it
       // existed since 60.4.0 but was never called anywhere.
       if(bufDelta === -1 || scDurationOk(expectedSec, bufSec)){ audio = entry.pa; dec = decTry; chosenCand = entry; break; }
@@ -67455,7 +67514,11 @@ function _renderAhFromData(artistAlbums){
         var fbDec = fbClaimed ? await scFetchDecode(fallback, onStatus) : null;
         var fbBuf = (fbDec && fbDec.buffer && fbDec.buffer.duration) ? Number(fbDec.buffer.duration) : 0;
         var fbDelta = (expectedSec > 0 && fbBuf > 0) ? Math.abs(expectedSec - fbBuf) : -1;
-        if(fbDec && (fbDelta === -1 || fbDelta <= 60)){ audio = fallback; dec = fbDec; chosenCand = fallbackCand; }
+        // 92.2.0 - the same short rule here: this path used to take any length.
+        var fbRef = expectedSec > 0 ? expectedSec : (fbSec > 0 ? fbSec : 0);
+        if(fbDec && fbBuf > 0 && fbRef > 0 && (fbRef - fbBuf) > 12){ shortRejected = true; }
+        else if(fbDec && fbBuf > 0 && !fbRef && fbBuf < 45){ shortRejected = true; }
+        else if(fbDec && (fbDelta === -1 || fbDelta <= 60)){ audio = fallback; dec = fbDec; chosenCand = fallbackCand; }
         else if(fbDec){ durationRejected = true; }
       }
     }
@@ -67471,6 +67534,7 @@ function _renderAhFromData(artistAlbums){
     }
     if(!audio || !dec){
       if(window.__scYtBotBlocked) scFail(runCtx, 'YouTube is blocking downloads from this network (its bot check) and the open catalogue has no match — turn off any VPN, switch Wi-Fi or mobile data, and try again');
+      else if(shortRejected && !durationRejected) scFail(runCtx, 'the source sent a short clip, not the whole song — nothing was saved');
       else if(durationRejected) scFail(runCtx, 'the sources found are a different length than this track — not saving the wrong audio');
       else if(!fallback && !verified.length) scFail(runCtx, 'no matching source');
       else if(fallbackUsable || verified.length) scFail(runCtx, 'download blocked');

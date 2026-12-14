@@ -11,7 +11,7 @@ function check(name, ok) { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok
 check('the item title is asked in the channel\'s place', html.includes('var _iaTitleOk = !SC_IS_PLAY && _iaUp &&'));
 check('only open-catalogue items are asked', html.includes("String(cands[ci].videoId || '').indexOf('ia:') === 0;"));
 check('the Play build never reaches it', html.includes('!SC_IS_PLAY && _iaUp'));
-check('the walk accepts the item-title answer', html.includes('|| _iaTitleOk) &&'));
+check('the walk accepts the item-title answer', html.includes('|| _iaTitleOk || _titleOnly) &&'));
 check('the channel answer is still tried first', html.includes('scArtistMatch(artist, pa.author, pa.videoTitle, cands[ci].owner, cands[ci].title) || _iaTitleOk'));
 check('the title gate is unchanged', html.includes('scTitleMatch(title, pa.videoTitle, cands[ci].title)){'));
 check('the weaker evidence ranks last', html.includes('if(!a.titleArtist !== !b.titleArtist) return a.titleArtist ? 1 : -1;'));
