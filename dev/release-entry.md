@@ -1,24 +1,30 @@
-## 92.0.0 ({{STAMP}}): Top artists counts people, not spellings
+## 92.1.0 ({{STAMP}}): A small strip that moves, a list of what landed
 
-**ONE ARTIST WAS SIX LINES.** A track's artist tag often carries its producer: "BK, Arsh Heer", "BK",
-"SUKHA", "Sukha Prodgk", "Karan Aujla, Ikky", "Karan Aujla, Mxrci". The Top artists list counted each
-spelling as a different person, so one artist filled half of it and every number under him looked small.
+**THE STRIP WAS IN THE WAY.** 91.7.10's strip ran the full width of the screen and could not be moved, so it
+sat on whatever was under it, and 91.7.11's reason was one word with the detail hidden behind an alert box.
 
-**ONE PERSON, ONE LINE.** A new counter learns the producer names out of the comma credits in the library
-itself - Arsh Heer, Prodgk, Ikky, Mxrci, Intense in this library - then counts every song under the artist it
-belongs to. Case does not split a person either ("SUKHA" is "Sukha"), and the spelling with the most plays
-names the line. On this owner's own list the result is BK 484, Sukha 435, Diljit Dosanjh 389, Karan Aujla 342
-instead of nine lines for four people. The bubble, the home preview and the stats page all use it, and tapping
-a name lists every song that person is on.
+**SMALL, MOVABLE, HONEST.** The strip is now a pill about 123 by 29 px: one short line, a count and the
+buttons. A finger drags it anywhere and it stays where it is put; it is kept inside the screen. When the run
+ends, a tap opens a list on the card itself: every song that saved (a tick and its name) and every song that
+did not (a cross, its name and the converter's own reason). Names are escaped before they go into the list, and
+the finger that just moved the pill is not treated as a tap.
 
-**BOTH BUILDS.** This release is not full-only: the full app and regular SideCut both take 92.0.0.
+**THE SEARCH NO LONGER STOPS AT AN EMPTY ANSWER.** Every search the converter made carried the album name or
+the word "audio", so an upload that prints neither was never looked at and the song ended as "no source". When
+the first search answers with nothing, the bare title is asked, then the title with the artist. Nothing is
+trusted for being found: the same artist, title and length gates run on every one of those results.
+
+**NO NOTES.** Both changelog entries for 92.x are `silent: true` with no items, and the bundler now publishes an
+empty notes list for a silent entry, so no name, track or artist can reach the update card on either channel.
 
 ### What was checked, and what was not
 
-Checked: `python3 dev/patch-920.py` applies to the 91.7.11 page and its `--check` passes (idempotent); every
-inline script parses; `check-9172` through `check-920` pass; `check-920` runs the shipped grouping code on the
-owner's own twelve rows and gets BK 484, Sukha 435, Diljit Dosanjh 389, Karan Aujla 342, one Sukha line, and
-"Diljit Dosanjh" not cut to "Diljit"; the same function returns those numbers on the live 92.0.0 page.
-Not checked: the phone. I did not open the bubble on a device.
+Checked: `python3 dev/patch-921.py` applies to the 92.0.0 page and its `--check` passes (idempotent); every
+inline script parses; `check-9172`, `9176`, `9177`, `9179`, `91710`, `91711`, `920` and `921` pass; the 91.7.3
+and 91.7.4 gates pass against a version-normalised copy; `ota-bundle.mjs` reaches a fixed point with
+`notes: []`. The strip itself was run in a browser harness at 412 by 915: the pill measured 123 by 29 px,
+border-radius 999px, above the player, count 2/4; a tap opened "Saved - 2 / Did not save - 2" with each
+song and reason; a pointer drag moved it to (230, 308) and it stayed there.
+Not checked: the phone, and a real download through the source network.
 
 Bundles on this release: `ota/update.zip` **{{ROOT}} bytes**, `ota-play/update.zip` **{{PLAY}} bytes**.
