@@ -15,9 +15,9 @@ A run of songs now reports into one card instead of the pill: what it is doing,
 how far it is, then Open library and Retry for the songs that did not land. The
 shade stays one short line.
 
-The card's own source lives in dev/batch-card.js. The page's own text is full of
-`\u` escapes and this file must match them exactly, so every escape is written
-here as a token and built by esc() below - the same reason it stays readable.
+The card's own source lives in dev/batch-card.js. The page's text carries unicode
+escapes for its punctuation, and this file has to match those byte for byte, so
+every one of them is written here as a token and built by esc() below.
 
 Idempotent. `--check` exits 0 only when the page already carries every change.
 """
