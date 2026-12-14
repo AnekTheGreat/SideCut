@@ -25,4 +25,4 @@ blocks.forEach((b, i) => { try { new Function(b); } catch (e) { bad++; console.l
 check('every inline script parses (' + blocks.length + ' blocks)', bad === 0);
 
 console.log(fail ? fail + ' check(s) failed' : String.fromCharCode(10) + 'all 9179 checks passed');
-exit(fail ? 1 : 0);
+process.exit(fail ? 1 : 0);
