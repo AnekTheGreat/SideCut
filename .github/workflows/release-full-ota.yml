@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version, e.g. 92.1.0'
+        description: 'Version, e.g. 92.2.0'
         required: true
-        default: '92.1.0'
+        default: '92.2.0'
 
 permissions:
   contents: write
@@ -91,15 +91,19 @@ jobs:
             node dev/check-91711.cjs
             python3 dev/patch-920.py
           fi
-          # 92.0.0's harness reads a 92.0.0 page, so it runs before 92.1.0 moves
-          # the version on - and only while the page is still 92.0.0, which keeps
-          # a re-dispatch a no-op.
+          # Each harness below reads the page of its own version, so it runs
+          # before the next patch moves the version on.
           if grep -q "const APP_VERSION = '92.0.0';" index.html; then
             python3 dev/patch-920.py --check
             node dev/check-920.cjs
             python3 dev/patch-921.py
           fi
-          python3 dev/patch-921.py --check
+          if grep -q "const APP_VERSION = '92.1.0';" index.html; then
+            python3 dev/patch-921.py --check
+            node dev/check-921.cjs
+            python3 dev/patch-922.py
+          fi
+          python3 dev/patch-922.py --check
           node dev/check-9172.cjs
           node dev/check-9176.cjs
           node dev/check-9177.cjs
@@ -108,6 +112,7 @@ jobs:
           node dev/check-91711.cjs
           node dev/check-920.cjs
           node dev/check-921.cjs
+          node dev/check-922.cjs
       - name: The gates that predate the strip
         run: |
           set -euo pipefail
