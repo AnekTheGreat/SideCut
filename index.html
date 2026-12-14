@@ -27308,7 +27308,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.7.8';
+  const APP_VERSION = '91.7.9';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28152,6 +28152,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.7.9', date: 'December 14, 2026', title: 'The download card sits on top of the album popup', items: [
+      '[FULL] A download started in an album now shows its card above that popup, and the popup itself counts the songs as they save.',
+      '[FULL] When it ends the popup keeps a short result line and a short message appears, so a finished or failed run is never hidden.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
     { version: '91.7.8', date: 'December 14, 2026', title: 'Many songs, one card, and ten is not zero', items: [
       '[FULL] A download of many songs now shows one card: how many are done, how many saved, then Open library and a Retry that tries only the songs that did not land.',
       '[FULL] Its text is no longer cut off. A run of ten used to read as a run that saved nothing, so it never offered the library.',
@@ -65510,7 +65515,7 @@ function _renderAhFromData(artistAlbums){
     if(!card){
       card = document.createElement('div');
       card.id = 'scBatchCard';
-      card.style.cssText = 'position:fixed;left:10px;right:10px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:181;max-width:420px;margin:0 auto;background:var(--bg-raised);border:1px solid var(--line);border-radius:16px;padding:10px 12px 11px;box-shadow:0 14px 34px rgba(0,0,0,0.6);';
+      card.style.cssText = 'position:fixed;left:10px;right:10px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:300;max-width:420px;margin:0 auto;background:var(--bg-raised);border:1px solid var(--line);border-radius:16px;padding:10px 12px 11px;box-shadow:0 14px 34px rgba(0,0,0,0.6);';
       card.innerHTML =
         '<div style="display:flex;align-items:flex-start;gap:8px;">' +
           '<div class="sc-bc-icon" style="font-size:16px;line-height:18px;flex-shrink:0;">⬇</div>' +
@@ -69985,7 +69990,18 @@ window.__scDiscRelTab = function(mode, root){
         // 91.7.2 - the pool, the hold and the retry live in the page's first
         // script block, with the converter they run.
         res = await window.__scDlManyTracks(runItems, albumName || 'Album', function(done, total){
-          btn.textContent = 'Downloading ' + Math.min(done, total) + '/' + total + '\u2026';
+          var at = Math.min(done, total);
+          btn.textContent = 'Downloading ' + at + '/' + total + '\u2026';
+          // 91.7.9 - the album popup is open on top of the card, and this is the
+          // screen the press came from, so the count is written here too.
+          try{
+            var sub = document.getElementById('discPopupSub');
+            var ov = document.getElementById('discPopupOverlay');
+            if(sub && ov && ov.style.display === 'flex'){
+              sub.style.display = 'block';
+              sub.textContent = 'Downloading ' + at + ' of ' + total + '\u2026';
+            }
+          }catch(_ps){}
         });
       } else {
         // Never a dead button: without the runner, one song after another.
@@ -70010,8 +70026,21 @@ window.__scDiscRelTab = function(mode, root){
     } else {
       btn.textContent = '\u2b07 Download album';
     }
-    // 91.7.8 - the card above the player says all of this now. A second message
-    // under it repeated the count and named a Retry button that is already there.
+    // 91.7.9 - THE END OF THE RUN IS SAID TWICE, ON PURPOSE. The card above the
+    // player carries the counts and the Retry; this line keeps the answer in the
+    // popup that is actually on screen, and a short message makes sure the phone
+    // shows something even if the card is scrolled behind a keyboard.
+    try{
+      var subEnd = document.getElementById('discPopupSub');
+      var ovEnd = document.getElementById('discPopupOverlay');
+      if(subEnd && ovEnd && ovEnd.style.display === 'flex'){
+        subEnd.style.display = 'block';
+        subEnd.textContent = failN
+          ? (res.ok + ' saved \u00b7 ' + failN + ' not found')
+          : ('All ' + res.ok + ' saved');
+      }
+    }catch(_pe){}
+    toast('Album done \u2014 ' + res.ok + ' saved' + (failN ? ' \u00b7 ' + failN + ' not found' : ''), 4000);
   }
 
 
