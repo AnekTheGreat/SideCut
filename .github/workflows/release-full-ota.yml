@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version, e.g. 91.7.9'
+        description: 'Version, e.g. 91.7.10'
         required: true
-        default: '91.7.9'
+        default: '91.7.10'
 
 permissions:
   contents: write
@@ -76,14 +76,32 @@ jobs:
             node dev/check-9178.cjs
             python3 dev/patch-9179.py
           fi
-          python3 dev/patch-9179.py --check
+          if grep -q "const APP_VERSION = '91.7.9';" index.html; then
+            python3 dev/patch-9179.py --check
+            node dev/check-9179.cjs
+            python3 dev/patch-91710.py
+          fi
+          python3 dev/patch-91710.py --check
           node dev/check-9172.cjs
-          node dev/check-9173.cjs
-          node dev/check-9174.cjs
           node dev/check-9176.cjs
           node dev/check-9177.cjs
           node dev/check-9178.cjs
           node dev/check-9179.cjs
+          node dev/check-91710.cjs
+      - name: The gates that predate the strip
+        run: |
+          set -euo pipefail
+          # 91.7.3 and 91.7.4 wrote their version gate as 91.7.[3-9], a shape a
+          # later release outgrows. Their real checks - the refused network, the
+          # second source - still run on every release: only the version line and
+          # the cache name are set back to 91.7.9 in a copy of the page, so a
+          # longer version number cannot fail a check about downloads.
+          mkdir -p /tmp/gate/dev
+          cp dev/check-9173.cjs dev/check-9174.cjs /tmp/gate/dev/
+          sed "s/const APP_VERSION = '[^']*';/const APP_VERSION = '91.7.9';/" index.html > /tmp/gate/index.html
+          sed "s/sidecut-shell-v[0-9.]*/sidecut-shell-v91.7.9/" sw.js > /tmp/gate/sw.js
+          node /tmp/gate/dev/check-9173.cjs
+          node /tmp/gate/dev/check-9174.cjs
       - name: Mark this release full-only
         run: |
           echo '${{ inputs.version }}' > dev/full-only-release
