@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version, e.g. 91.7.7'
+        description: 'Version, e.g. 91.7.8'
         required: true
-        default: '91.7.7'
+        default: '91.7.8'
 
 permissions:
   contents: write
@@ -60,15 +60,24 @@ jobs:
             node dev/check-9176.cjs
             python3 dev/patch-9177.py
           fi
-          python3 dev/patch-9177.py --check
+          # 91.7.7's harness reads a 91.7.7 page, so it runs before 91.7.8 moves
+          # the version on - and only while the page is still 91.7.7, which keeps
+          # a re-dispatch a no-op.
+          if grep -q "const APP_VERSION = '91.7.7';" index.html; then
+            python3 dev/patch-9177.py --check
+            node dev/check-9177.cjs
+            python3 dev/patch-9178.py
+          fi
+          python3 dev/patch-9178.py --check
           node dev/check-9172.cjs
           node dev/check-9173.cjs
           node dev/check-9174.cjs
           node dev/check-9176.cjs
           node dev/check-9177.cjs
+          node dev/check-9178.cjs
       - name: Mark this release full-only
         run: |
-          printf '%s\n' '${{ inputs.version }}' > dev/full-only-release
+          echo '${{ inputs.version }}' > dev/full-only-release
           cat dev/full-only-release
       - name: Rebuild the full OTA to a true fixed point
         run: |
@@ -94,12 +103,12 @@ jobs:
           git config user.email 'actions@github.com'
           git add -A
           git status --porcelain
-          stray=$(git status --porcelain | awk '{print $NF}' | grep -vE '^(dev/|ota/|ota-play/|index\.html$|sw\.js$|manifest\.json$|updates\.json$|AGENTS\.md$)' || true)
+          stray=$(git status --porcelain | awk '{print $NF}' | grep -vE '^(dev/|ota/|ota-play/|index[.]html$|sw[.]js$|manifest[.]json$|updates[.]json$|AGENTS[.]md$)' || true)
           if [ -n "$stray" ]; then
             echo "::error::unexpected path(s) in the release commit: $stray"
             exit 1
           fi
-          TITLE=$(grep -oE "\{ version: '$V', date: '[^']*', title: '[^']*'" index.html | head -1 | sed -E "s/.*title: '//; s/'$//")
+          TITLE=$(grep -oE "[{] version: '$V', date: '[^']*', title: '[^']*'" index.html | head -1 | sed -E "s/.*title: '//; s/'$//")
           [ -n "$TITLE" ] || TITLE="$V"
           git commit -m "Release $V - $TITLE"
           git push

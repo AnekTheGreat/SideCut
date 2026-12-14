@@ -10,6 +10,7 @@
 //   * a partial album offers "Retry N failed" and the next press asks only for
 //     the songs that did not land;
 //   * a solo save takes its own hold and writes through scAddConvertedToLibrary.
+const LF = String.fromCharCode(10);
 const fs = require('fs');
 const path = require('path');
 
@@ -30,7 +31,7 @@ const runners = slice(
 );
 const album = slice(
   '  async function scDlAlbumFromPopup(btn){',
-  '\nfunction openDiscoverPopup(title, bodyHTML, subtitle){'
+  LF + 'function openDiscoverPopup(title, bodyHTML, subtitle){'
 );
 
 const fails = [];
@@ -41,7 +42,7 @@ function check(name, cond, extra) {
 }
 
 function makeEnv(convert) {
-  const log = { holdStart: [], holdEnd: 0, notes: [], pool: [], adds: [], pills: [], toasts: [] };
+  const log = { holdStart: [], holdEnd: 0, notes: [], pool: [], adds: [], pills: [], toasts: [], card: [] };
   const env = {
     window: {},
     document: { getElementById: () => null },
@@ -50,6 +51,9 @@ function makeEnv(convert) {
     scConvertPillResetCancel: () => {},
     scConvertPillUpdate: (t, s, p) => log.pills.push({ t, s, p }),
     scConvertPillDone: (t) => log.pills.push({ done: String(t) }),
+    // 91.7.8 - the album run reports into one card instead of the pill, so the
+    // harness watches the card's own state. The runner stays the same.
+    scBatchCard: (m, o) => log.card.push({ m, o }),
     scRunJobStart: (t, s) => log.holdStart.push({ t, s }),
     scRunJobNote: (s) => log.notes.push(String(s)),
     scRunJobEnd: () => log.holdEnd++,
@@ -80,7 +84,7 @@ function makeEnv(convert) {
 
 const factory = new Function(
   'stubs',
-  'with(stubs){' + runners + album + '\n return { save: window.__scSaveDiscoverTrack, many: window.__scDlManyTracks, album: scDlAlbumFromPopup }; }'
+  'with(stubs){' + runners + album + LF + ' return { save: window.__scSaveDiscoverTrack, many: window.__scDlManyTracks, album: scDlAlbumFromPopup }; }'
 );
 
 function albumButton() {
@@ -130,8 +134,9 @@ function albumButton() {
     check('album button back to Download album', btn.textContent === '⬇ Download album', btn.textContent);
     check('no retry offered on a clean album', !btn.__scRetryItems);
     check('run note went to the shade', log.notes.length >= 1, 'notes=' + log.notes.length);
-    check('pill says two songs added', log.pills.some((p) => /2 songs added/.test(p.done || '')),
-      JSON.stringify(log.pills.filter((p) => p.done)));
+    check('the card says both songs are saved',
+      log.card.some((c) => c.m === 'done' && c.o && c.o.ok === 2 && c.o.total === 2 && !c.o.failed),
+      JSON.stringify(log.card));
   }
 
   // ---- 2. A song the source does not have: one try, then Retry N failed.
@@ -198,6 +203,6 @@ function albumButton() {
     check('a cancelled song is not retried', calls === 1, 'calls=' + calls);
   }
 
-  console.log(fails.length ? '\n' + fails.length + ' CHECK(S) FAILED' : '\nall 9172 checks passed');
+  console.log(fails.length ? LF + fails.length + ' CHECK(S) FAILED' : LF + 'all 9172 checks passed');
   process.exit(fails.length ? 1 : 0);
 })().catch((e) => { console.error('harness error:', e); process.exit(2); });
