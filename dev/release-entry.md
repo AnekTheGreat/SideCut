@@ -1,30 +1,31 @@
-## 92.1.0 ({{STAMP}}): A small strip that moves, a list of what landed
+## 92.2.0 ({{STAMP}}): A short clip is not a song, and a silent channel is not a wrong song
 
-**THE STRIP WAS IN THE WAY.** 91.7.10's strip ran the full width of the screen and could not be moved, so it
-sat on whatever was under it, and 91.7.11's reason was one word with the detail hidden behind an alert box.
+**SHORT FILES.** When the plan carried no track length, the decode gate accepted the first candidate whatever
+came out of it. A 30-second preview, or a grab the source cut off early, was written under the track's own
+name. The gate now uses the source's own length as the reference: the audio may not be more than 12 seconds
+shorter than the upload claims, and with no reference at all nothing under 45 seconds is a song. A short read
+is thrown away and the next candidate is tried; if all of them are short, the song is not saved and the reason
+says so.
 
-**SMALL, MOVABLE, HONEST.** The strip is now a pill about 123 by 29 px: one short line, a count and the
-buttons. A finger drags it anywhere and it stays where it is put; it is kept inside the screen. When the run
-ends, a tap opens a list on the card itself: every song that saved (a tick and its name) and every song that
-did not (a cross, its name and the converter's own reason). Names are escaped before they go into the list, and
-the finger that just moved the pill is not treated as a tap.
+**A LENGTH IS ALWAYS KNOWN.** The uploads the search already returned state their own length, so a plan with
+no duration borrows the longest title-matching one. A plan that is short (under two minutes) next to a much
+longer upload of the same title is a preview length, and the full recording is what the app is asked for - with
+a cap, so an hour-long mix in the results cannot make a short track impossible to save.
 
-**THE SEARCH NO LONGER STOPS AT AN EMPTY ANSWER.** Every search the converter made carried the album name or
-the word "audio", so an upload that prints neither was never looked at and the song ended as "no source". When
-the first search answers with nothing, the bare title is asked, then the title with the artist. Nothing is
-trusted for being found: the same artist, title and length gates run on every one of those results.
+**SONGS THAT NEVER LANDED.** The artist check requires the channel to print the artist. A small or regional
+upload often sits on a channel that never does, so the right recording was found and thrown away as "no
+matching source". When the title matches exactly AND the length is within 15 seconds, that pair is accepted on
+its own, and it ranks after every source that also names the artist.
 
-**NO NOTES.** Both changelog entries for 92.x are `silent: true` with no items, and the bundler now publishes an
-empty notes list for a silent entry, so no name, track or artist can reach the update card on either channel.
+Silent release: no notes on either channel.
 
 ### What was checked, and what was not
 
-Checked: `python3 dev/patch-921.py` applies to the 92.0.0 page and its `--check` passes (idempotent); every
-inline script parses; `check-9172`, `9176`, `9177`, `9179`, `91710`, `91711`, `920` and `921` pass; the 91.7.3
-and 91.7.4 gates pass against a version-normalised copy; `ota-bundle.mjs` reaches a fixed point with
-`notes: []`. The strip itself was run in a browser harness at 412 by 915: the pill measured 123 by 29 px,
-border-radius 999px, above the player, count 2/4; a tap opened "Saved - 2 / Did not save - 2" with each
-song and reason; a pointer drag moved it to (230, 308) and it stayed there.
-Not checked: the phone, and a real download through the source network.
+Checked: `python3 dev/patch-922.py` applies to the 92.1.0 page and its `--check` passes (idempotent); every
+inline script parses; `check-9172`, `9176`, `9177`, `9179`, `91710`, `91711`, `920`, `921` and `922` pass; the
+91.7.3 and 91.7.4 gates pass against a version-normalised copy; `ota-bundle.mjs` reaches a fixed point with
+`notes: []`, so both channels publish no patch notes.
+Not checked: the phone, and a real download through the source network. The gates are asserted in the shipped
+page, not proven against a live source.
 
 Bundles on this release: `ota/update.zip` **{{ROOT}} bytes**, `ota-play/update.zip` **{{PLAY}} bytes**.
