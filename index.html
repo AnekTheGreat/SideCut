@@ -27308,7 +27308,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '91.7.10';
+  const APP_VERSION = '91.7.11';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28152,6 +28152,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '91.7.11', date: 'December 14, 2026', title: 'A song that does not save now says why', items: [
+      '[FULL] When a song does not save, the small strip says why in one word - blocked, no source - and a tap lists every song that did not land with its own reason.',
+      '[FULL] The reason is the word the converter gives, so a run can be reported instead of guessed at.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
     { version: '91.7.10', date: 'December 14, 2026', title: 'The download strip stays above the player', items: [
       '[FULL] The tall card is gone. A download is one short strip: what it is saving, how far, and one small button.',
       '[FULL] The strip sits just above the player, so it no longer covers the player or the tiles behind it.',
@@ -61929,6 +61934,9 @@ function _renderAhFromData(artistAlbums){
         if(!/unreach|blocked|could not reach|no matching source|no source|search|timed out|timeout/i.test(String((out && out.reason) || ''))) break;
       }
       if(!out || !out.ok){
+        // 91.7.11 - the reason is not dropped on the floor any more: the run
+        // hands it to the strip, so a failed song says what happened.
+        if(o.box) o.box.reason = String((out && out.reason) || 'no source found');
         if((out && out.reason === 'cancelled') || window.__scCancelDl){
           if(solo){ try{ scConvertPillDone('Cancelled \u2014 nothing was added'); }catch(_pd){} }
           return false;
@@ -61992,6 +62000,9 @@ function _renderAhFromData(artistAlbums){
     // 91.7.8 - the songs that did not land, kept as the list to hand back to
     // Retry, not only as names for a sentence.
     var failedItems = [];
+    // 91.7.11 - the reasons travel with the run: one short label for the strip,
+    // one line per song for the tap that lists them.
+    var whyList = [], whyFirst = '';
     // One claim ledger for the album: an upload that serves one song is never
     // handed to a sibling, exactly as in a converter batch.
     var used = Object.create(null), titles = Object.create(null);
@@ -62005,10 +62016,17 @@ function _renderAhFromData(artistAlbums){
     try{
       await scRunPool(list, scDownloadLanes(), async function(r, i){
         var good = false;
-        try{ good = await window.__scSaveDiscoverTrack(r, null, { run: true, ledger: { used: used, titles: titles }, position: i + 1 }); }
+        var box = {};
+        try{ good = await window.__scSaveDiscoverTrack(r, null, { run: true, ledger: { used: used, titles: titles }, position: i + 1, box: box }); }
         catch(_e){ good = false; }
         if(good) ok++;
-        else if(!window.__scCancelDl){ failed.push((r && r.trackName) || 'song'); failedItems.push(r); }
+        else if(!window.__scCancelDl){
+          var _nm = (r && r.trackName) || 'song';
+          failed.push(_nm); failedItems.push(r);
+          // 91.7.11 - one line per song: what was tried and what stopped it.
+          whyList.push(_nm + ' - ' + (box.reason || 'it did not save'));
+          if(!whyFirst) whyFirst = box.reason || '';
+        }
         done++;
         tick();
       });
@@ -62024,6 +62042,7 @@ function _renderAhFromData(artistAlbums){
     try{
       scBatchCard('done', {
         total: list.length, done: done, ok: ok, failed: failed.length, cancelled: result.cancelled,
+        why: whyFirst, whyList: whyList,
         onRetry: failedItems.length ? function(){
           var again = failedItems.slice();
           try{ window.__scDlManyTracks(again, label, onTick); }catch(_bc3){}
@@ -65584,7 +65603,24 @@ function _renderAhFromData(artistAlbums){
       } else {
         if(t) t.textContent = (total === 1 ? 'Your song is saved' : 'All ' + total + ' songs are saved');
       }
-      if(c){ c.textContent = ''; c.style.display = 'none'; }
+      if(c){
+        // 91.7.11 - when songs did not land, the small slot says why in one word,
+        // and the strip itself lists them all with their own reason on a tap.
+        var _w = o.why ? String(o.why) : '';
+        var _short = '';
+        if(o.failed && _w){
+          if(/block/i.test(_w)) _short = 'blocked';
+          else if(/no (matching )?source|no source/i.test(_w)) _short = 'no source';
+          else if(/length|could not reach|unreach|timeout|timed out/i.test(_w)) _short = 'see why';
+          else _short = 'see why';
+        }
+        c.textContent = _short;
+        c.style.display = _short ? '' : 'none';
+        if(o.whyList && o.whyList.length){
+          c.textContent = _short || 'why';
+          c.style.cssText += ';text-decoration:underline;cursor:pointer;pointer-events:auto;';
+        }
+      }
       if(icon) icon.textContent = fail ? String.fromCharCode(0x26a0) : String.fromCharCode(0x2705);
       if(openB){
         openB.style.display = ok ? '' : 'none';
@@ -65609,6 +65645,20 @@ function _renderAhFromData(artistAlbums){
         cancelB.setAttribute('aria-label', 'Close');
         cancelB.onclick = function(){ scBatchCardClose(); };
       }
+    }
+    // 91.7.11 - the strip is the report: a tap lists every song that did not
+    // land with the reason the converter gave, so nothing is a dead end.
+    if(fin && o.whyList && o.whyList.length){
+      card.onclick = function(ev){
+        try{
+          if(ev && ev.target && ev.target.closest && ev.target.closest('button')) return;
+          alert('Did not save:' + String.fromCharCode(10, 10) + o.whyList.join(String.fromCharCode(10)));
+        }catch(_al){}
+      };
+      card.style.cursor = 'pointer';
+    } else {
+      card.onclick = null;
+      card.style.cursor = '';
     }
     if(b) b.style.width = (fin ? 100 : pct) + '%';
     // The shade stays one line and one count; the strip carries the rest.
