@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 let fail = 0;
 function check(name, ok) { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok) fail++; }
 
-check('the card sits above the album popup', /position:fixed;left:10px;right:10px;z-index:300;/.test(html));
+check('the card sits above the album popup', /card.style.cssText = 'position:fixed;[^']*z-index:300;/.test(html));
 check('the album popup counts the songs as they save', html.includes("sub.textContent = 'Downloading ' + at + ' of ' + total + '"));
 check('the popup line is only written while the popup is open',
   html.includes("var ov = document.getElementById('discPopupOverlay');") && html.includes("ov.style.display === 'flex'"));
