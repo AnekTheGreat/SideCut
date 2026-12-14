@@ -50,6 +50,9 @@ function readNotes(src, version) {
   try { entries = eval('[' + block[1] + ']'); } catch (err) { return { notes: [], date: '' }; }
   const e = entries.find((x) => String(x.version) === String(version)) || entries[0];
   if (!e) return { notes: [], date: '' };
+  // 92.1.0 - a silent release publishes no notes: nothing personal has a
+  // way into the bundle.
+  if (e.silent) return { notes: [], date: e.date ? String(e.date) : '', silent: true };
   // [FULL]-marked items never belong to this channel, and neither does anything
   // this build hides (a downloader, a converter, their copy). A release whose only
   // notes were about downloads therefore publishes one honest line rather than a
@@ -67,7 +70,7 @@ function withFlag(html) {
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const version = readVersion(html);
 if (!version) { console.error('ota-bundle-play: could not read APP_VERSION'); process.exit(1); }
-const { notes, date } = readNotes(html, version);
+const { notes, date, silent } = readNotes(html, version);
 const OUT = path.join(ROOT, 'ota-play');
 
 // 80.6.13 - A CHANNEL CAN BE HELD. dev/channel-hold.json keeps this channel on the
@@ -102,7 +105,7 @@ if (CHECK) {
   try { man = JSON.parse(fs.readFileSync(path.join(OUT, 'updates.json'), 'utf8')); } catch (e) { problems.push('ota-play/updates.json is missing'); }
   if (man) {
     if (String(man.version) !== String(version)) problems.push(`ota-play/updates.json is v${man.version} but index.html is v${version}`);
-    if (!Array.isArray(man.notes) || !man.notes.length) problems.push('ota-play/updates.json has no patch notes');
+    if (!Array.isArray(man.notes) || (!man.notes.length && !silent)) problems.push('ota-play/updates.json has no patch notes');
     if (man.size !== fs.statSync(path.join(OUT, 'update.zip')).size) problems.push('ota-play/updates.json size does not match update.zip');
   }
   try {

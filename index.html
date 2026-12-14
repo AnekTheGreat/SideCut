@@ -27309,7 +27309,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '92.0.0';
+  const APP_VERSION = '92.1.0';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28153,12 +28153,8 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
-    { version: '92.0.0', date: 'December 14, 2026', title: 'Top artists counts people, not spellings', items: [
-      'The same artist is one line now: "BK, Arsh Heer" and "BK" are BK, "Sukha", "SUKHA" and "Sukha Prodgk" are Sukha.',
-      'The list learns the producer names from the credits already in your library, so a producer tag is not counted as an artist.',
-      'Tapping a name shows every song that person is on, not only the ones tagged exactly that way.',
-      'Both builds: the full app and the regular app get this in 92.0.0.'
-    ] },
+    { version: '92.1.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] },
+    { version: '92.0.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '91.7.11', date: 'December 14, 2026', title: 'A song that does not save now says why', items: [
       '[FULL] When a song does not save, the small strip says why in one word - blocked, no source - and a tap lists every song that did not land with its own reason.',
       '[FULL] The reason is the word the converter gives, so a run can be reported instead of guessed at.',
@@ -62089,6 +62085,8 @@ function _renderAhFromData(artistAlbums){
     // 91.7.11 - the reasons travel with the run: one short label for the strip,
     // one line per song for the tap that lists them.
     var whyList = [], whyFirst = '';
+    // 92.1.0 - what landed travels too, so the pill can name every song.
+    var okList = [];
     // One claim ledger for the album: an upload that serves one song is never
     // handed to a sibling, exactly as in a converter batch.
     var used = Object.create(null), titles = Object.create(null);
@@ -62105,7 +62103,7 @@ function _renderAhFromData(artistAlbums){
         var box = {};
         try{ good = await window.__scSaveDiscoverTrack(r, null, { run: true, ledger: { used: used, titles: titles }, position: i + 1, box: box }); }
         catch(_e){ good = false; }
-        if(good) ok++;
+        if(good){ ok++; okList.push((r && r.trackName) || 'song'); }
         else if(!window.__scCancelDl){
           var _nm = (r && r.trackName) || 'song';
           failed.push(_nm); failedItems.push(r);
@@ -62128,7 +62126,7 @@ function _renderAhFromData(artistAlbums){
     try{
       scBatchCard('done', {
         total: list.length, done: done, ok: ok, failed: failed.length, cancelled: result.cancelled,
-        why: whyFirst, whyList: whyList,
+        why: whyFirst, whyList: whyList, okList: okList,
         onRetry: failedItems.length ? function(){
           var again = failedItems.slice();
           try{ window.__scDlManyTracks(again, label, onTick); }catch(_bc3){}
@@ -65603,9 +65601,64 @@ function _renderAhFromData(artistAlbums){
   // short line - what is happening, how far it is, and one small button - with a
   // 3px bar under it. It measures the player and sits just above it, so it never
   // covers the player or the row of tiles you scroll with.
-  var scBatchCardState = { el: null, timer: null, onRetry: null, onOpen: null };
+  // 92.1.0 - A SMALL STRIP, A LIST OF WHAT LANDED, AND A WIDER SEARCH.
+  // The 91.7.10 strip ran the full width and could not be moved, so it sat on
+  // whatever was under it. This one is a pill: one short line, a count, and the
+  // buttons. A finger can drag it anywhere, and a drag is not a tap, so moving
+  // it never opens the list by accident.
+  var scBatchCardPos = null;
+  function scBatchCardEsc(s){
+    return String(s == null ? '' : s).replace(/[&<>]/g, function(ch){
+      return ch === '&' ? '&amp;' : (ch === '<' ? '&lt;' : '&gt;');
+    });
+  }
+  function scBatchCardDrag(el){
+    var drag = null;
+    function pt(ev){ return (ev && ev.touches && ev.touches[0]) || ev || {}; }
+    function down(ev){
+      if(ev && ev.target && ev.target.closest && ev.target.closest('button')) return;
+      var p = pt(ev), r = el.getBoundingClientRect();
+      drag = { dx: (p.clientX || 0) - r.left, dy: (p.clientY || 0) - r.top, w: r.width, h: r.height, moved: false };
+      el.style.cursor = 'grabbing';
+    }
+    function move(ev){
+      if(!drag) return;
+      var p = pt(ev);
+      if(!p || p.clientX == null) return;
+      var w = drag.w || el.offsetWidth || 200, h = drag.h || el.offsetHeight || 34;
+      var x = Math.max(4, Math.min(window.innerWidth - w - 4, p.clientX - drag.dx));
+      var y = Math.max(4, Math.min(window.innerHeight - h - 4, p.clientY - drag.dy));
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+      scBatchCardPos = { left: x, top: y };
+      drag.moved = true;
+      if(ev.cancelable) ev.preventDefault();
+    }
+    function up(){
+      if(!drag) return;
+      if(drag.moved) el.__scDraggedAt = Date.now();
+      drag = null;
+      el.style.cursor = 'grab';
+    }
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  }
+  var scBatchCardState = { el: null, timer: null, onRetry: null, onOpen: null, open: false };
   // Just above the player, whatever height the player has on this screen.
   function scBatchCardPlace(el){
+    // A strip the owner has moved stays where it was put; the player can move
+    // under it without the strip jumping back.
+    if(scBatchCardPos){
+      el.style.left = scBatchCardPos.left + 'px';
+      el.style.top = scBatchCardPos.top + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+      return;
+    }
     var gap = 96;
     try{
       var np = document.getElementById('nowPlaying');
@@ -65638,19 +65691,23 @@ function _renderAhFromData(artistAlbums){
       card = document.createElement('div');
       card.id = 'scBatchCard';
       card.setAttribute('role', 'status');
-      card.style.cssText = 'position:fixed;left:10px;right:10px;z-index:300;max-width:340px;margin:0 auto;background:var(--bg-raised);border:1px solid var(--line);border-radius:13px;padding:8px 9px 7px;box-shadow:0 8px 20px rgba(0,0,0,0.5);';
+      scBatchCardPos = null;
+      scBatchCardState.open = false;
+      card.style.cssText = 'position:fixed;left:10px;z-index:300;width:max-content;max-width:min(300px, calc(100vw - 20px));background:var(--bg-raised);border:1px solid var(--line);border-radius:999px;padding:4px 7px;box-shadow:0 6px 16px rgba(0,0,0,0.45);touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;';
       card.innerHTML =
         '<div style="display:flex;align-items:center;gap:6px;">' +
           '<span class="sc-bc-icon" style="font-size:12px;line-height:1;flex-shrink:0;">&#x2B07;</span>' +
-          '<span class="sc-bc-title" style="font-size:12px;font-weight:700;color:var(--ink);line-height:1.2;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Saving songs</span>' +
-          '<span class="sc-bc-count" style="font-size:10.5px;color:var(--ink-dim);line-height:1;flex-shrink:0;">0/0</span>' +
+          '<span class="sc-bc-title" style="font-size:11px;font-weight:700;color:var(--ink);line-height:1.2;flex:1;min-width:0;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Saving songs</span>' +
+          '<span class="sc-bc-count" style="font-size:10px;color:var(--ink-dim);line-height:1;flex-shrink:0;">0/0</span>' +
           '<button class="sc-bc-open" type="button" style="display:none;flex-shrink:0;padding:4px 8px;border-radius:7px;border:none;background:var(--coral);color:#161616;font-size:10.5px;font-weight:700;cursor:pointer;">Library</button>' +
           '<button class="sc-bc-retry" type="button" style="display:none;flex-shrink:0;padding:4px 8px;border-radius:7px;border:1px solid var(--coral);background:none;color:var(--coral);font-size:10.5px;font-weight:700;cursor:pointer;">Retry</button>' +
           '<button class="sc-bc-cancel" type="button" aria-label="Cancel" style="flex-shrink:0;width:20px;height:20px;padding:0;border-radius:50%;border:1px solid var(--line);background:none;color:var(--ink-dim);font-size:11px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">&#xD7;</button>' +
         '</div>' +
-        '<div style="height:3px;border-radius:2px;background:rgba(255,255,255,0.09);overflow:hidden;margin-top:6px;"><div class="sc-bc-bar" style="height:100%;width:0%;background:var(--coral);transition:width 0.35s ease;"></div></div>';
+        '<div style="height:2px;border-radius:2px;background:rgba(255,255,255,0.09);overflow:hidden;margin-top:4px;"><div class="sc-bc-bar" style="height:100%;width:0%;background:var(--coral);transition:width 0.35s ease;"></div></div>' +
+        '<div class="sc-bc-list" style="display:none;max-height:36vh;overflow-y:auto;margin-top:6px;font-size:10px;line-height:1.5;color:var(--ink);text-align:left;white-space:normal;"></div>';
       document.body.appendChild(card);
       scBatchCardState.el = card;
+      scBatchCardDrag(card);
     }
     scBatchCardPlace(card);
     if(scBatchCardState.timer){ clearTimeout(scBatchCardState.timer); scBatchCardState.timer = null; }
@@ -65690,22 +65747,37 @@ function _renderAhFromData(artistAlbums){
         if(t) t.textContent = (total === 1 ? 'Your song is saved' : 'All ' + total + ' songs are saved');
       }
       if(c){
-        // 91.7.11 - when songs did not land, the small slot says why in one word,
-        // and the strip itself lists them all with their own reason on a tap.
-        var _w = o.why ? String(o.why) : '';
-        var _short = '';
-        if(o.failed && _w){
-          if(/block/i.test(_w)) _short = 'blocked';
-          else if(/no (matching )?source|no source/i.test(_w)) _short = 'no source';
-          else if(/length|could not reach|unreach|timeout|timed out/i.test(_w)) _short = 'see why';
-          else _short = 'see why';
+        // 92.1.0 - the pill counts what landed, and the list under it names
+        // every song the run touched: saved, or not saved with its own reason.
+        // The one-word guess of 91.7.11 is gone; the reason is the reason.
+        c.textContent = ok + '/' + total;
+        c.style.display = total ? '' : 'none';
+        c.style.textDecoration = '';
+      }
+      var _listEl = card.querySelector('.sc-bc-list');
+      if(_listEl){
+        var _lines = [];
+        if(o.okList && o.okList.length){
+          _lines.push('<b style="color:var(--ink);">Saved - ' + o.okList.length + '</b>');
+          for(var _i1 = 0; _i1 < o.okList.length; _i1++){
+            _lines.push('<span style="color:var(--coral);">' + String.fromCharCode(0x2713) + '</span> ' + scBatchCardEsc(o.okList[_i1]));
+          }
         }
-        c.textContent = _short;
-        c.style.display = _short ? '' : 'none';
         if(o.whyList && o.whyList.length){
-          c.textContent = _short || 'why';
-          c.style.cssText += ';text-decoration:underline;cursor:pointer;pointer-events:auto;';
+          _lines.push('<b style="color:var(--ink);">Did not save - ' + o.whyList.length + '</b>');
+          for(var _i2 = 0; _i2 < o.whyList.length; _i2++){
+            _lines.push('<span style="color:var(--ink-dim);">' + String.fromCharCode(0x2717) + '</span> ' + scBatchCardEsc(o.whyList[_i2]));
+          }
         }
+        if(fin && _lines.length){
+          _listEl.innerHTML = _lines.join('<br>');
+          _listEl.style.display = scBatchCardState.open ? '' : 'none';
+          if(c){ c.style.textDecoration = 'underline'; c.style.cursor = 'pointer'; }
+        } else {
+          _listEl.innerHTML = '';
+          _listEl.style.display = 'none';
+        }
+        card.style.borderRadius = (scBatchCardState.open && fin && _lines.length) ? '12px' : '999px';
       }
       if(icon) icon.textContent = fail ? String.fromCharCode(0x26a0) : String.fromCharCode(0x2705);
       if(openB){
@@ -65734,17 +65806,23 @@ function _renderAhFromData(artistAlbums){
     }
     // 91.7.11 - the strip is the report: a tap lists every song that did not
     // land with the reason the converter gave, so nothing is a dead end.
-    if(fin && o.whyList && o.whyList.length){
+    if(fin && ((o.whyList && o.whyList.length) || (o.okList && o.okList.length))){
       card.onclick = function(ev){
         try{
           if(ev && ev.target && ev.target.closest && ev.target.closest('button')) return;
-          alert('Did not save:' + String.fromCharCode(10, 10) + o.whyList.join(String.fromCharCode(10)));
+          // The finger that just moved the pill is not asking for the list.
+          if(Date.now() - (card.__scDraggedAt || 0) < 350) return;
+          var _l = card.querySelector('.sc-bc-list');
+          if(!_l || !_l.innerHTML) return;
+          scBatchCardState.open = !scBatchCardState.open;
+          _l.style.display = scBatchCardState.open ? '' : 'none';
+          card.style.borderRadius = scBatchCardState.open ? '12px' : '999px';
         }catch(_al){}
       };
-      card.style.cursor = 'pointer';
+      card.style.cursor = 'grab';
     } else {
       card.onclick = null;
-      card.style.cursor = '';
+      card.style.cursor = 'grab';
     }
     if(b) b.style.width = (fin ? 100 : pct) + '%';
     // The shade stays one line and one count; the strip carries the rest.
@@ -67141,6 +67219,20 @@ function _renderAhFromData(artistAlbums){
       cands = await scYtSearch(query, artist, album);
     }
     if(!cands || !cands.length){
+      // 92.1.0 - A SEARCH THAT ANSWERS WITH NOTHING IS NOT A MISS YET. The
+      // searches above all carry the album name or the word "audio", so an
+      // upload that prints neither was never looked at - four tracks of one
+      // album said "no source" while their uploads sat in the same catalogue.
+      // The bare title is asked, then the title with the artist. Nothing is
+      // trusted for being found: the artist, title and length gates below run
+      // on every one of these results exactly as they do on the first search.
+      if(title && !window.__scCancelDl){
+        try{ cands = await scYtSearch(title, artist, '') || []; }catch(_e5){ cands = []; }
+        if((!cands || !cands.length) && artist && !window.__scCancelDl){
+          await new Promise(function(r){ setTimeout(r, 500); });
+          try{ cands = await scYtSearch(title + ' ' + artist, artist, '') || []; }catch(_e6){ cands = []; }
+        }
+      }
       // 91.7.3 - ask the catalogue before the song is called a miss. 91.7.4 -
       // NOT in the Play build: that page promises openly-licensed catalogs only,
       // and this search is not license-filtered.

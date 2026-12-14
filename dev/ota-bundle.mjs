@@ -39,6 +39,9 @@ function readNotes(src, version) {
   }
   const e = entries.find((x) => String(x.version) === String(version)) || entries[0];
   if (!e) return { notes: [], date: '' };
+  // 92.1.0 - a silent release publishes no notes: nothing personal has a
+  // way into the bundle.
+  if (e.silent) return { notes: [], date: e.date ? String(e.date) : '', silent: true };
   // [FULL]-marked items are this channel's own notes: strip the marker.
   //
   // STREAMING IS NOT ONE OF THEM. The shelf is its own thing inside the app, and
@@ -61,7 +64,7 @@ if (!version) {
   console.error('ota-bundle: could not read APP_VERSION from index.html');
   process.exit(1);
 }
-const { notes, date } = readNotes(html, version);
+const { notes, date, silent } = readNotes(html, version);
 
 function readManifest() {
   try {
@@ -79,7 +82,7 @@ if (CHECK) {
     if (String(man.version) !== String(version)) {
       problems.push(`ota/updates.json is v${man.version} but index.html is v${version}`);
     }
-    if (!Array.isArray(man.notes) || !man.notes.length) problems.push('ota/updates.json has no patch notes');
+    if (!Array.isArray(man.notes) || (!man.notes.length && !silent)) problems.push('ota/updates.json has no patch notes');
   }
   // The zip must actually contain what a bundle needs.
   try {
