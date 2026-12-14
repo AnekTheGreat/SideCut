@@ -9,8 +9,11 @@ function check(name, ok) { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok
 check('the converter reason reaches the run', html.includes("if(o.box) o.box.reason = String((out && out.reason) || 'no source found');"));
 check('the run keeps a reason per song', html.includes("whyList.push(_nm + ' - ' + (box.reason || 'it did not save'));"));
 check('the reasons travel to the strip', html.includes('why: whyFirst, whyList: whyList,'));
-check('the strip says the reason in one word', html.includes("_short = 'blocked'") && html.includes("_short = 'no source'"));
-check('a tap lists every song that did not land', html.includes("alert('Did not save:'") && html.includes('o.whyList.join('));
+// 92.1.0 keeps the substance of this release - the reason is still shown for
+// every song that did not land - but the one-word guess is gone: the card names
+// each song and its own reason, which is what this always meant.
+check('the strip carries the reason for every song', html.includes('>Did not save - ') && html.includes('o.whyList[_i2]'));
+check('a tap lists every song that did not land', html.includes('scBatchCardState.open = !scBatchCardState.open;') && html.includes('<div class="sc-bc-list"'));
 check('the tap never steals a button press', html.includes("ev.target.closest('button')"));
 check('the page carries a version', html.includes("const APP_VERSION = '"));
 check('the changelog carries 91.7.11', html.includes("version: '91.7.11'"));
