@@ -1,27 +1,24 @@
-## 91.7.11 ({{STAMP}}): a song that does not save now says why
+## 92.0.0 ({{STAMP}}): Top artists counts people, not spellings
 
-**A FAILED RUN WAS SILENT ABOUT ITS CAUSE.** 91.7.10 showed the counts, but "None of those 4 saved" never said
-what stopped the songs. The converter knows - "download blocked", "no matching source", "the sources found are
-a different length than this track" - and that reason was thrown away as soon as the song returned.
+**ONE ARTIST WAS SIX LINES.** A track's artist tag often carries its producer: "BK, Arsh Heer", "BK",
+"SUKHA", "Sukha Prodgk", "Karan Aujla, Ikky", "Karan Aujla, Mxrci". The Top artists list counted each
+spelling as a different person, so one artist filled half of it and every number under him looked small.
 
-**THE REASON IS CARRIED UP NOW.** Each failed song reports its reason to the run. The strip shows it in one
-word ("blocked", "no source"), and a tap lists every song that did not land with its own reason, exactly as
-the converter said it. A run that saved nothing is no longer a dead end that cannot be reported.
+**ONE PERSON, ONE LINE.** A new counter learns the producer names out of the comma credits in the library
+itself - Arsh Heer, Prodgk, Ikky, Mxrci, Intense in this library - then counts every song under the artist it
+belongs to. Case does not split a person either ("SUKHA" is "Sukha"), and the spelling with the most plays
+names the line. On this owner's own list the result is BK 484, Sukha 435, Diljit Dosanjh 389, Karan Aujla 342
+instead of nine lines for four people. The bubble, the home preview and the stats page all use it, and tapping
+a name lists every song that person is on.
 
-**WHAT THE REASON MEANS.** "download blocked" is the source refusing the audio file itself, not the app failing
-to ask: the right upload was found and YouTube would not hand over its bytes. "no source" is no upload matching
-that title and artist. The owner's next step follows from the word on the strip.
-
-**FULL BUILD ONLY.** This release carries `dev/full-only-release`, so `ota/` moves and `ota-play/` stays at
-91.6.2. Regular SideCut gets no update.
+**BOTH BUILDS.** This release is not full-only: the full app and regular SideCut both take 92.0.0.
 
 ### What was checked, and what was not
 
-Checked: `python3 dev/patch-91711.py` applies to the 91.7.10 page and its `--check` passes (idempotent); all
-inline scripts parse; `check-9172` through `check-91711` pass and the 91.7.3/91.7.4 gates pass against the
-normalized copy; a real two-song run saved one song and failed one, the strip read "1 of 2 saved" with
-"blocked", and a tap on the strip produced "Save Your Tears - download blocked"; a real single save of
-"Starboy" completed in 23 s.
-Not checked: the phone. No download was run on the device.
+Checked: `python3 dev/patch-920.py` applies to the 91.7.11 page and its `--check` passes (idempotent); every
+inline script parses; `check-9172` through `check-920` pass; `check-920` runs the shipped grouping code on the
+owner's own twelve rows and gets BK 484, Sukha 435, Diljit Dosanjh 389, Karan Aujla 342, one Sukha line, and
+"Diljit Dosanjh" not cut to "Diljit"; the same function returns those numbers on the live 92.0.0 page.
+Not checked: the phone. I did not open the bubble on a device.
 
-Bundles on this release: `ota/update.zip` **{{ROOT}} bytes**, `ota-play/update.zip` **{{PLAY}} bytes** (unchanged at 91.6.2).
+Bundles on this release: `ota/update.zip` **{{ROOT}} bytes**, `ota-play/update.zip` **{{PLAY}} bytes**.
