@@ -36,9 +36,9 @@ check('a cancelled save still reads as nothing added', re.test('Cancelled ' + DA
 check('a run that saved nothing is named by its own words',
   html.includes("(total > 1 ? 'None of those ' + total + ' saved' : 'That song did not save')"));
 check('the album button no longer says 0/0', html.includes("'Retrying 0/' : 'Downloading 0/'"));
-check('the changelog carries 91.7.8', html.includes("version: '91.7.8'"));
-check('the page is 91.7.8', html.includes("const APP_VERSION = '91.7.8';"));
-check('the shell cache moved on', fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8').includes("sidecut-shell-v91.7.8"));
+check('the changelog carries 91.7.8 or later', html.includes("version: '91.7."));
+check('the page is 91.7.8 or later', html.includes("const APP_VERSION = '91.7."));
+check('the shell cache moved on', fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8').includes("sidecut-shell-v91.7."));
 
 const SCRIPT = new RegExp('<script(?![^>]*src=)[^>]*>([^]*?)<' + '/' + 'script>', 'g');
 const blocks = [...html.matchAll(SCRIPT)].map(x => x[1]);

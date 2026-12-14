@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version, e.g. 91.7.8'
+        description: 'Version, e.g. 91.7.9'
         required: true
-        default: '91.7.8'
+        default: '91.7.9'
 
 permissions:
   contents: write
@@ -68,13 +68,22 @@ jobs:
             node dev/check-9177.cjs
             python3 dev/patch-9178.py
           fi
-          python3 dev/patch-9178.py --check
+          # 91.7.8's harness reads a 91.7.8 page, so it runs before 91.7.9 moves
+          # the version on - and only while the page is still 91.7.8, which keeps
+          # a re-dispatch a no-op.
+          if grep -q "const APP_VERSION = '91.7.8';" index.html; then
+            python3 dev/patch-9178.py --check
+            node dev/check-9178.cjs
+            python3 dev/patch-9179.py
+          fi
+          python3 dev/patch-9179.py --check
           node dev/check-9172.cjs
           node dev/check-9173.cjs
           node dev/check-9174.cjs
           node dev/check-9176.cjs
           node dev/check-9177.cjs
           node dev/check-9178.cjs
+          node dev/check-9179.cjs
       - name: Mark this release full-only
         run: |
           echo '${{ inputs.version }}' > dev/full-only-release
