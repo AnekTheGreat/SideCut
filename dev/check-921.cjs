@@ -56,14 +56,11 @@ check('the 92.0.0 entry carries no notes either',
   html.indexOf("{ version: '92.0.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] }") !== -1);
 // The newest two entries are the ones this release publishes, and both are
 // silent with no items: no name, no track and no artist can be read there.
-const clStart = html.indexOf('const CHANGELOG = [');
-const clOne = clStart >= 0 ? html.indexOf('{ version:', clStart) : -1;
-const clTwo = clOne >= 0 ? html.indexOf('{ version:', clOne + 1) : -1;
-const clEnd = clTwo >= 0 ? html.indexOf('}', clTwo) : -1;
-const firstTwo = (clOne >= 0 && clEnd > clOne) ? html.slice(clOne, clEnd) : '';
-check('the newest two entries are silent and carry nothing',
-  firstTwo.indexOf("title: 'Quiet update', silent: true, items: []") !== -1 &&
-  !/BK|Sukha|Karan|Diljit|Sidhu|Shubh/.test(firstTwo));
+// 92.2.1 - the silent 92.2.0 entry still carries nothing; a later release
+// with notes sits above it, so the two 92.x silent entries are read by name.
+const silentTwo = html.indexOf("{ version: '92.2.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] }") !== -1 &&
+  html.indexOf("{ version: '92.1.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] }") !== -1;
+check('the silent 92.x entries are still silent and carry nothing', silentTwo);
 check('the shell cache moved on', sw.indexOf('sidecut-shell-v') !== -1);
 
 // ---- The whole page still parses --------------------------------------

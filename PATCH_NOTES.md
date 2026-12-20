@@ -5,6 +5,13 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 92.2.1
+
+- Crop song has a small box under the white playhead now. Drag the box to move the playhead anywhere in the song, and it stays where you put it.
+- The two crop handles still set the start and the end, so you can move the playhead and trim the ends in any order.
+- If a preview is playing when you grab the box, it pauses for the drag and starts again from the second you dropped it at.
+- This is the page, so it arrives over the air - no new APK is needed.
+
 ## 81.5
 
 - Moving around is fixed: Library opens on the first tap from Studio or Tools, and the cloud layout spaces its bubbles and its top bar so nothing sits on top of anything else.

@@ -7163,7 +7163,7 @@ html, body{ max-width:100%; overflow-x:hidden; }
       </div>
       <div style="font-size:11px; color:var(--ink-dim);" id="cropSongOrigDur"></div>
     </div>
-    <div style="font-size:12px; color:var(--ink-dim); margin-bottom:6px;">Drag a handle, type the exact times, or click the waveform to drop the nearest edge there. Arrow keys nudge the edge you last touched (Shift = 1 second), Space previews, Enter saves.</div>
+    <div style="font-size:12px; color:var(--ink-dim); margin-bottom:6px;">Drag a handle, type the exact times, or click the waveform to drop the nearest edge there. The white playhead has a small box under it - drag the box to move the playhead. Arrow keys nudge the edge you last touched (Shift = 1 second), Space previews, Enter saves.</div>
     <div id="cropSongBody">
       <div id="cropSongLoading" style="padding:22px 0; text-align:center; font-size:13px; color:var(--ink-dim);"></div>
       <div id="cropSongControls" style="display:none;">
@@ -7175,10 +7175,12 @@ html, body{ max-width:100%; overflow-x:hidden; }
                so there was nothing to grab where the selection actually was. -->
           <div id="cropSongSelEdgeL" style="position:absolute; top:0; bottom:0; width:44px; left:0; margin-left:-22px; cursor:ew-resize; z-index:3; display:flex; align-items:center; justify-content:center; touch-action:none;"><span style="width:6px; height:76%; min-height:34px; border-radius:3px; background:rgba(255,255,255,0.9); box-shadow:0 0 7px rgba(0,0,0,0.5);"></span></div>
           <div id="cropSongSelEdgeR" style="position:absolute; top:0; bottom:0; width:44px; left:100%; margin-left:-22px; cursor:ew-resize; z-index:3; display:flex; align-items:center; justify-content:center; touch-action:none;"><span style="width:6px; height:76%; min-height:34px; border-radius:3px; background:rgba(255,255,255,0.9); box-shadow:0 0 7px rgba(0,0,0,0.5);"></span></div>
-          <!-- Playhead: rides the waveform while a preview plays so you can see
-               how far into the song (and into the kept slice) you are. -->
-          <div id="cropSongPlayhead" style="display:none; position:absolute; top:0; bottom:0; width:2px; left:0; background:#fff; box-shadow:0 0 8px rgba(255,255,255,0.85); z-index:4; pointer-events:none;">
+          <!-- Playhead: rides the waveform while a preview plays, and stays where
+               you put it. 92.2.1 - a small box under the line is its handle: drag
+               the box to move the playhead without touching either crop end. -->
+          <div id="cropSongPlayhead" style="display:none; position:absolute; top:0; bottom:0; width:2px; left:0; background:#fff; box-shadow:0 0 8px rgba(255,255,255,0.85); z-index:5; pointer-events:none;">
             <span style="position:absolute; top:-3px; left:50%; transform:translateX(-50%); width:9px; height:9px; border-radius:50%; background:#fff; box-shadow:0 0 8px rgba(255,255,255,0.9);"></span>
+            <span id="cropSongPlayHandle" title="Drag to move the playhead" style="position:absolute; left:50%; bottom:3px; transform:translateX(-50%); width:24px; height:16px; border-radius:5px; background:#fff; box-shadow:0 1px 6px rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; pointer-events:auto; cursor:grab; touch-action:none;"><span style="width:10px; height:2px; border-radius:2px; background:#111; opacity:0.55; box-shadow:0 4px 0 rgba(17,17,17,0.55);"></span></span>
           </div>
         </div>
         <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--ink-dim); margin-bottom:4px;">
@@ -13243,11 +13245,23 @@ $('crossfadeSlider').addEventListener('input', (e) => {
   let cropPreviewT0 = 0;         // that context's currentTime when preview started
   let cropPreviewStartSec = 0;   // song second the preview began at
   let cropPreviewLenSec = 0;     // how many seconds the preview runs for
+  let cropPlaySec = 0;           // 92.2.1 - where the white playhead sits
 
   function cropStopPlayhead(){
     if(cropPlayheadRAF){ cancelAnimationFrame(cropPlayheadRAF); cropPlayheadRAF = null; }
+  }
+
+  // 92.2.1 - ONE PLACE FOR THE WHITE LINE. The playhead is shown and placed
+  // from here, so the drag, the preview runner and a reopened song all agree on
+  // where it is. The line is never hidden when a preview stops any more: it
+  // stays where the sound stopped until the box is dragged again.
+  function cropPlacePlayhead(sec){
     const ph = $('cropSongPlayhead');
-    if(ph){ ph.style.display = 'none'; ph.style.left = '0%'; }
+    if(!ph || !cropBuf) return;
+    const total = cropBuf.duration || 1;
+    cropPlaySec = Math.max(0, Math.min(total, Number(sec) || 0));
+    ph.style.display = 'block';
+    ph.style.left = ((cropPlaySec / total) * 100) + '%';
   }
 
   // Rides the crop waveform while a preview plays. The live BufferSource path
@@ -13268,13 +13282,17 @@ $('crossfadeSlider').addEventListener('input', (e) => {
       }
       if(pos == null){ cropStopPlayhead(); return; }
       const clamped = Math.max(0, Math.min(total, pos));
-      ph.style.left = ((clamped / total) * 100) + '%';
+      cropPlacePlayhead(clamped);
       const st = $('cropSongPreviewStatus');
       if(st){
         const rel = Math.max(0, Math.min(cropPreviewLenSec, pos - cropPreviewStartSec));
         st.textContent = 'Previewing ' + cropFmtTime(rel) + ' / ' + cropFmtTime(cropPreviewLenSec);
       }
-      if(pos >= cropPreviewStartSec + cropPreviewLenSec){ cropStopPlayhead(); return; }
+      if(pos >= cropPreviewStartSec + cropPreviewLenSec){
+        cropPlacePlayhead(Math.min(total, cropPreviewStartSec + cropPreviewLenSec));
+        cropStopPlayhead();
+        return;
+      }
       cropPlayheadRAF = requestAnimationFrame(tick);
     };
     cropPlayheadRAF = requestAnimationFrame(tick);
@@ -13324,6 +13342,8 @@ $('crossfadeSlider').addEventListener('input', (e) => {
         rEdge.style.left = Math.max(hw, Math.min(w - hw, (cropSelEnd / total) * w)) + 'px';
       }
     }
+    const phNow = $('cropSongPlayhead');
+    if(phNow && phNow.style.display !== 'none') cropPlacePlayhead(cropPlaySec);
     $('cropSongStartLbl').textContent = cropFmtTime(cropSelStart);
     $('cropSongEndLbl').textContent = cropFmtTime(cropSelEnd);
     $('cropSongLenLbl').textContent = '— ' + cropFmtTime(cropSelEnd - cropSelStart) + ' kept —';
@@ -13417,7 +13437,7 @@ $('crossfadeSlider').addEventListener('input', (e) => {
       wave.setAttribute('data-clickplace', '1');
       wave.addEventListener('pointerdown', function(e){
         if(!cropBuf) return;
-        if(e.target && e.target.closest && e.target.closest('#cropSongSelEdgeL, #cropSongSelEdgeR')) return;
+        if(e.target && e.target.closest && e.target.closest('#cropSongSelEdgeL, #cropSongSelEdgeR, #cropSongPlayHandle, #cropSongPlayhead')) return;
         const r = wave.getBoundingClientRect();
         if(!r || !r.width) return;
         const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
@@ -13510,6 +13530,9 @@ $('crossfadeSlider').addEventListener('input', (e) => {
     $('cropSongControls').style.display = 'none';
     $('cropSongApply').style.display = 'none';
     $('cropSongPreviewStatus').textContent = '';
+    cropPlaySec = 0;
+    const phOpen = $('cropSongPlayhead');
+    if(phOpen){ phOpen.style.display = 'none'; phOpen.style.left = '0%'; }
     $('cropSongBackdrop').style.display = 'flex';
     try{
       // 80.7.2 - the same File a download has, read out of the stream's own
@@ -13529,6 +13552,7 @@ $('crossfadeSlider').addEventListener('input', (e) => {
       cropBuildWaveform();
       cropUpdateFrame();
       cropWireTools();
+      cropPlacePlayhead(0);
       // A freshly decoded song arms the selection preview: the whole song is
       // selected, so cropping starts as a drag in from either end.
     }catch(err){
@@ -13566,12 +13590,23 @@ $('crossfadeSlider').addEventListener('input', (e) => {
     });
   }
 
-  function cropStartPreview(){
+  function cropStartPreview(forceStart){
     if(!cropBuf) return;
     cropCleanupPreview();
     // Only play the selected slice by scheduling start/stop on the source.
-    const startSec = Math.max(0, cropSelStart);
-    const lenSec = Math.max(0.05, Math.min(cropBuf.duration - startSec, cropSelEnd - cropSelStart));
+    // 92.2.1 - the preview starts where the white playhead sits when that is
+    // inside the kept slice, so the box is also the "play from here" control.
+    // A dropped-at second from a seek during playback wins over both.
+    let startSec;
+    if(typeof forceStart === 'number'){
+      startSec = Math.max(cropSelStart, Math.min(cropSelEnd - 0.05, forceStart));
+    } else if(cropPlaySec > cropSelStart + 0.05 && cropPlaySec < cropSelEnd - 0.05){
+      startSec = cropPlaySec;
+    } else {
+      startSec = cropSelStart;
+    }
+    startSec = Math.max(0, startSec);
+    const lenSec = Math.max(0.05, Math.min(cropBuf.duration - startSec, cropSelEnd - startSec));
     // Preview via a live AudioContext + BufferSource: play exactly the selected
     // range. This is the primary path on every device — it never depends on the
     // offline-render or encoder, so the button keeps working even if a WebView's
@@ -13762,7 +13797,64 @@ $('crossfadeSlider').addEventListener('input', (e) => {
       e.stopPropagation();
     });
 
-    cropEndDrag = endDrag;
+    // 92.2.1 - THE WHITE PLAYHEAD CAN BE MOVED.
+    // The line itself stays pointer-events:none; the small white box under it
+    // (cropSongPlayHandle) takes the press, so a drag on the box never picks up
+    // a crop edge and a drag on an edge never moves the playhead. A preview
+    // that is sounding pauses for the drag and starts again from the second the
+    // box is dropped at.
+    const playHandle = $('cropSongPlayHandle');
+    let phDrag = false, phResume = false;
+    function phXToSec(clientX){
+      const rect = wave.getBoundingClientRect();
+      return cropGetXFrac(clientX, rect) * dur();
+    }
+    function phMove(e){
+      if(!phDrag || !cropBuf) return;
+      if(e.cancelable) e.preventDefault();
+      cropPlacePlayhead(phXToSec(e.clientX));
+      const st = $('cropSongPreviewStatus');
+      if(st) st.textContent = 'Playhead ' + cropFmtTime(cropPlaySec);
+    }
+    function phEnd(){
+      if(!phDrag) return;
+      const resume = phResume;
+      phDrag = false;
+      phResume = false;
+      document.removeEventListener('pointermove', phMove);
+      document.removeEventListener('pointerup', phEnd);
+      document.removeEventListener('pointercancel', phEnd);
+      if(resume && cropBuf){
+        cropStartPreview(cropPlaySec);
+      } else {
+        const st = $('cropSongPreviewStatus');
+        if(st) st.textContent = '';
+      }
+    }
+    function phCancel(){
+      phDrag = false;
+      phResume = false;
+      document.removeEventListener('pointermove', phMove);
+      document.removeEventListener('pointerup', phEnd);
+      document.removeEventListener('pointercancel', phEnd);
+    }
+    if(playHandle){
+      playHandle.addEventListener('pointerdown', function(e){
+        if(!cropBuf || dur() <= 0) return;
+        if(e.pointerType && e.pointerType !== 'touch' && e.button !== 0) return;
+        phDrag = true;
+        phResume = !!(cropPreviewAudio || cropPreviewLive);
+        if(phResume) cropCleanupPreview();
+        document.addEventListener('pointermove', phMove, { passive: false });
+        document.addEventListener('pointerup', phEnd);
+        document.addEventListener('pointercancel', phEnd);
+        phMove(e);
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    }
+
+    cropEndDrag = function(){ endDrag(); phCancel(); };
   })();
 
   function cropRenderSlice(buf){
@@ -27309,7 +27401,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '92.2.0';
+  const APP_VERSION = '92.2.1';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28153,6 +28245,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // video was judged to be a different song - so the cover and the song's audio were the
   // whole tab. The song's name is read as its own pieces now, and it is this song when the
   // candidate names every one of them.
+    { version: '92.2.1', date: 'December 20, 2026', title: 'The white crop playhead can be moved', items: [
+      'Crop song has a small box under the white playhead now. Drag the box to move the playhead anywhere in the song, and it stays where you put it.',
+      'The two crop handles still set the start and the end, so you can move the playhead and trim the ends in any order.',
+      'If a preview is playing when you grab the box, it pauses for the drag and starts again from the second you dropped it at.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
     { version: '92.2.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.1.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.0.0', date: 'December 14, 2026', title: 'Quiet update', silent: true, items: [] },
