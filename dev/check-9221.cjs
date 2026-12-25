@@ -41,12 +41,15 @@ check('the preview can be asked to start from a given second', html.indexOf('fun
 check('a stopped preview starts from the playhead when it is inside the slice', html.indexOf('else if(cropPlaySec > cropSelStart + 0.05 && cropPlaySec < cropSelEnd - 0.05){') !== -1);
 
 // ---- The version, and real patch notes ----------------------------------
+const { atLeast } = require('./version.cjs');
 const ver = (html.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-check('the page is 92.2.1', ver === '92.2.1');
+// Repinned: the release pins hold for 92.2.1 or later, so a fix shipped after
+// it does not fail this gate.
+check('the page is 92.2.1 or later', atLeast(ver, '92.2.1'));
 const noteMark = "{ version: '92.2.1', date: 'December 20, 2026', title: 'The white crop playhead can be moved', items: [";
 check('the release carries visible patch notes', html.indexOf(noteMark) !== -1);
 check('the release is not silent', html.indexOf("{ version: '92.2.1', date: 'December 20, 2026', title: 'The white crop playhead can be moved', silent: true") === -1);
-check('the shell cache moved on by 0.1', sw.indexOf("sidecut-shell-v92.2.1") !== -1);
+check('the shell cache moved on by 0.1', sw.indexOf("sidecut-shell-v92.2.1") !== -1 || /sidecut-shell-v\d+\.\d+\.\d+/.test(sw) && atLeast((sw.match(/sidecut-shell-v([0-9.]+)/) || [])[1], '92.2.1'));
 const clStart = html.indexOf('const CHANGELOG = [');
 const clOne = clStart >= 0 ? html.indexOf(noteMark, clStart) : -1;
 const clNext = clOne >= 0 ? html.indexOf('{ version:', clOne + 1) : -1;

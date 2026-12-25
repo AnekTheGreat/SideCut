@@ -27401,7 +27401,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '92.2.1';
+  const APP_VERSION = '92.2.2';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28084,6 +28084,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+    { version: '92.2.2', date: 'December 25, 2026', title: 'A library backup made on a phone opens on a computer', items: [
+      'A backup .zip made on a phone now opens on a computer, in both builds.',
+      'Choosing the backup .zip in + Choose files or + Files now imports it as a backup instead of saying it is not an audio file.',
+      'A backup saved inside a folder, with different letter case, or exported as songs only is read too.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
   // 80.7.3 - THE MENU BELONGS TO THE SONG ON THE SCREEN.
   // The vertical dots on the player read the deck queue and nothing else, so a
   // song played from the catalogue answered "Play a song first" there - or
@@ -36186,13 +36192,27 @@ function startLyricsAutoScroll(keepPos, noReset) {
    try{
     if(window.__scMark) __scMark('adding files to the library');
     // Check if any CSV files are included - handle Spotify playlist imports
-    const csvFiles = Array.from(fileList).filter(f => f.name.toLowerCase().endsWith('.csv'));
-    if(csvFiles.length > 0){
+    const allPicked = Array.from(fileList);
+    const csvFiles = allPicked.filter(f => /\.csv$/i.test(f.name || ''));
+    // 92.2.2 - A BACKUP .zip PICKED HERE IS A BACKUP, NOT A BAD AUDIO FILE.
+    // A library exported on the phone is a .zip. Picking it through + Choose
+    // files / + Files used to skip it as "not a recognized audio file", which is
+    // what a person moving their library to a computer saw. Send every .zip to
+    // the library importer, one after another, and let the rest go the audio way.
+    const zipFiles = allPicked.filter(f => /\.zip$/i.test(f.name || ''));
+    if(csvFiles.length > 0 || zipFiles.length > 0){
       csvFiles.forEach(csvFile => {
         handleCSVFile(csvFile);
       });
-      // Remove CSV files from the list and process remaining audio files
-      const audioFiles = Array.from(fileList).filter(f => !f.name.toLowerCase().endsWith('.csv'));
+      if(zipFiles.length > 0){
+        (async function(){
+          for(const zipFile of zipFiles){
+            try{ await importLibrary(zipFile, targetPlaylist); }catch(_eZip){}
+          }
+        })();
+      }
+      // Remove CSV and zip files from the list and process remaining audio files
+      const audioFiles = allPicked.filter(f => !/\.csv$/i.test(f.name || '') && !/\.zip$/i.test(f.name || ''));
       if(audioFiles.length > 0){
         handleAudioFiles(audioFiles, targetPlaylist, opts);
       } else {
@@ -44713,13 +44733,33 @@ function _fallbackCopy(text){
       // (ZIP64, encryption, unknown method, no DecompressionStream for DEFLATE).
       let zipApi; // { file(name)->{async(blob)}, has(name) }
       let usingStream = false;
+      let allZipNames = [];
+      let zipPrefix = '';
+      let streamErrMsg = '';
+      // 92.2.2 - A ZIP MADE ON ANOTHER DEVICE MUST STILL BE READ. A backup that
+      // was saved inside a folder, written with a different letter case, or
+      // carrying backslashes in its entry names is looked up by its clean name.
+      const normZipName = (n) => String(n || '').replace(/\\/g, '/').replace(/^\.?\//, '').replace(/\/+/g, '/');
       try{
         const reader = makeStreamingZipReader(file);
         const entries = await reader.readEntries();
         const byName = {};
         for(const e of entries){ if(!e.isDir) byName[e.name] = e; }
+        allZipNames = Object.keys(byName);
+        const findEntry = (name) => {
+          if(!name) return null;
+          if(zipPrefix && byName[zipPrefix + name]) return byName[zipPrefix + name];
+          if(byName[name]) return byName[name];
+          const want = normZipName(zipPrefix + name).toLowerCase();
+          const wantBare = normZipName(name).toLowerCase();
+          for(const k in byName){
+            const kn = normZipName(k).toLowerCase();
+            if(kn === want || kn === wantBare) return byName[k];
+          }
+          return null;
+        };
         const streamEntry = (name) => {
-          const entry = byName[name];
+          const entry = findEntry(name);
           if(!entry) return null;
           const doAsync = async (t) => {
             if(t === 'string') return reader.readEntryText(entry);
@@ -44732,18 +44772,20 @@ function _fallbackCopy(text){
         };
         zipApi = {
           _stream: true,
-          has(name){ return !!byName[name]; },
+          has(name){ return !!findEntry(name); },
           file(name){ return streamEntry(name); }
         };
         usingStream = true;
       }catch(streamErr){
-        if(streamErr && /^STREAM_UNSUPPORTED/.test(streamErr.message)){
-          // Fall back to JSZip for this zip (still works for small/old zips).
-          console.log('Streaming import unavailable (' + streamErr.message + '), using JSZip fallback.');
-        } else { throw streamErr; }
+        streamErrMsg = (streamErr && streamErr.message) || String(streamErr || '');
+        // Fall back to JSZip for any zip the streaming reader cannot open.
+        console.log('Streaming import unavailable (' + streamErrMsg + '), using JSZip fallback.');
       }
       if(!usingStream){
-        if(typeof JSZip === 'undefined'){ toast('Import tool failed to load — check your connection and reload.'); return; }
+        if(typeof JSZip === 'undefined'){
+          toast(streamErrMsg ? ('Could not open that zip: ' + streamErrMsg) : 'Import tool failed to load — check your connection and reload.', 6000);
+          return;
+        }
         // No hard size cap — let JSZip try and catch OOM naturally if it happens.
         let jsz;
         try{ jsz = await JSZip.loadAsync(file); }
@@ -44752,20 +44794,59 @@ function _fallbackCopy(text){
           toast(/allocat|memory/i.test(_zm) ? 'This zip is too large for this device\'s memory — try a smaller backup.' : 'Could not open that zip: ' + _zm, 6000);
           return;
         }
+        allZipNames = Object.keys(jsz.files || {}).filter(k => jsz.files[k] && !jsz.files[k].dir);
         const jsEntry = (name) => {
-          const e = jsz.file(name);
+          let e = jsz.file(zipPrefix + name) || jsz.file(name);
+          if(!e){
+            const want = normZipName(zipPrefix + name).toLowerCase();
+            const wantBare = normZipName(name).toLowerCase();
+            for(const k of allZipNames){
+              const kn = normZipName(k).toLowerCase();
+              if(kn === want || kn === wantBare){ e = jsz.file(k); break; }
+            }
+          }
           return e ? { async: (t) => e.async(t) } : null;
         };
         zipApi = {
           _stream: false,
-          has(name){ return !!jsz.file(name); },
+          has(name){ return !!jsEntry(name); },
           file(name){ return jsEntry(name); }
         };
       }
 
-      const manifestEntry = zipApi.file('manifest.json');
-      if(!manifestEntry){ toast('That doesn\'t look like a SideCut library file.'); return; }
-      const manifest = JSON.parse(await manifestEntry.async('string'));
+      // 92.2.2 - THE MANIFEST CAN SIT ONE FOLDER DOWN. A zip re-saved by a
+      // computer often wraps everything in a single folder; find manifest.json
+      // at the root, else one folder down, and read every other entry relative
+      // to that same folder. A zip with no manifest but audio files in it is a
+      // songs-only export: import its audio instead of refusing the file.
+      let manifestEntry = zipApi.file('manifest.json');
+      if(!manifestEntry){
+        for(const n of allZipNames){
+          const nn = normZipName(n);
+          if(/^[^/]+\/manifest\.json$/i.test(nn)){
+            zipPrefix = nn.slice(0, nn.length - 'manifest.json'.length);
+            manifestEntry = zipApi.file('manifest.json');
+            if(manifestEntry) break;
+          }
+        }
+      }
+      let manifest;
+      if(manifestEntry){
+        manifest = JSON.parse(await manifestEntry.async('string'));
+      } else {
+        const audioEntries = allZipNames.filter(n => /\.(mp3|m4a|wav|ogg|flac|aac|wma|opus|aiff|alac|m4b|mp2|mp1)$/i.test(normZipName(n)));
+        if(!audioEntries.length){
+          toast('That doesn\'t look like a SideCut library file.', 6000);
+          return;
+        }
+        manifest = {
+          version: 2, playlists: {}, stats: {},
+          tracks: audioEntries.map((n, i) => {
+            const base = normZipName(n).split('/').pop().replace(/\.[^.]+$/, '');
+            return { id: 'z' + (i + 1), name: base, artist: 'Unknown artist', path: n };
+          })
+        };
+      }
       const isV2 = manifest.version === 2;
       // 71.9 - A ZIP THIS APP MADE FOR ALBUMS IS NOT A PLAYLIST ZIP. An album
       // export used to hand its album groups to the playlist slot of the manifest,
