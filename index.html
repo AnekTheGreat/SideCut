@@ -27819,7 +27819,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '92.2.7';
+  const APP_VERSION = '92.2.8';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28503,6 +28503,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+    { version: '92.2.8', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.2.7', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.2.6', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.2.5', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
@@ -36238,7 +36239,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 85.9.5 - `lyricsAiTriedAt` rides the same sidecar: a song the model could not read is
   // not re-uploaded to it on every launch, and setting that stamp must not cost a rewrite
   // of the song's audio the way persistTrackMeta would.
-  var SC_SIDECAR_FIELDS = ['playCount', 'lastPlayedAt', 'lyricsCheckedAt', 'gain', 'waveform', 'lyricsOff', 'lyricsAiTriedAt'];
+  var SC_SIDECAR_FIELDS = ['playCount', 'lastPlayedAt', 'lyricsCheckedAt', 'gain', 'waveform', 'lyricsOff', 'lyricsAiTriedAt', 'tagsRead'];
   var scSidecar = {};
   var scSidecarDirty = false;
   var scSidecarTimer = null;
@@ -36628,6 +36629,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
     idCounter = Math.max(Number(metaMap.idCounter) || 0, scHighestTrackId() + 1);
 
     lastPlaybackState = metaMap.playback || null;
+    // 92.2.8 - once the library is up, fill in the tags of songs that were
+    // imported before this build (see scTagBackfillRun).
+    try{ setTimeout(scTagBackfillRun, 5000); }catch(_eBackfill){}
 
 
     return true;
@@ -36700,52 +36704,42 @@ function startLyricsAutoScroll(keepPos, noReset) {
   }
 
   async function extractTags(track){
-    const result = { genre: null, artBlob: null };
+    // 92.2.8 - READ THE HEAD, NOT THE WHOLE SONG, AND READ ALL OF IT. This
+    // reader used to pull the entire audio file into memory with
+    // track.file.arrayBuffer() and lift only the genre and the cover. After an
+    // import that ran for every added song at once - hundreds of whole files in
+    // memory together, which could stop the tab half way through - and the
+    // title, artist and album printed inside the file were never read at all.
+    // Tags sit at the head of a song (ID3v2, the WAV 'id3 ' chunk, FLAC
+    // blocks, the MP4 moov box), so a 1 MB head holds all of them and a full
+    // cover. The shared embedded-tag reader is the one parser used.
+    const result = { title: '', artist: '', album: '', genre: null, artBlob: null };
     try{
-      const buf = await track.file.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-
-      // ID3v2 tag at the start of the file (most common in modern MP3s)
-      if(bytes.length > 10 && bytes[0]===0x49 && bytes[1]===0x44 && bytes[2]===0x33){
-        const majorVersion = bytes[3];
-        const tagSize = ((bytes[6]&0x7f)<<21)|((bytes[7]&0x7f)<<14)|((bytes[8]&0x7f)<<7)|(bytes[9]&0x7f);
-        let offset = 10;
-        const end = Math.min(10+tagSize, bytes.length);
-        while(offset < end - 10){
-          const frameId = String.fromCharCode(bytes[offset],bytes[offset+1],bytes[offset+2],bytes[offset+3]);
-          if(!/^[A-Z0-9]{4}$/.test(frameId)) break;
-          // ID3v2.4 frame sizes are synchsafe (7 bits per byte); v2.3 uses plain big-endian.
-          const frameSize = majorVersion >= 4
-            ? ((bytes[offset+4]&0x7f)<<21)|((bytes[offset+5]&0x7f)<<14)|((bytes[offset+6]&0x7f)<<7)|(bytes[offset+7]&0x7f)
-            : (bytes[offset+4]<<24)|(bytes[offset+5]<<16)|(bytes[offset+6]<<8)|bytes[offset+7];
-          if(frameSize <= 0 || offset+10+frameSize > bytes.length) break;
-          if(frameId === 'TCON' && !result.genre){
-            const encoding = bytes[offset+10];
-            const content = bytes.slice(offset+11, offset+10+frameSize);
-            let text;
-            if(encoding === 1 || encoding === 2) text = new TextDecoder('utf-16').decode(content);
-            else if(encoding === 3) text = new TextDecoder('utf-8').decode(content);
-            else text = new TextDecoder('iso-8859-1').decode(content);
-            text = text.replace(/\u0000/g,'').trim();
-            if(text && text.length <= 40 && !/[\x00-\x08\x0E-\x1F]/.test(text)){
-              const numMatch = text.match(/^\(?(\d+)\)?$/);
-              result.genre = numMatch ? (ID3V1_GENRES[parseInt(numMatch[1],10)] || text) : text;
-            }
-          } else if(frameId === 'APIC' && !result.artBlob){
-            const content = bytes.slice(offset+10, offset+10+frameSize);
-            result.artBlob = parseAPIC(content);
-          }
-          offset += 10 + frameSize;
-          if(result.genre && result.artBlob) break;
-        }
+      const file = track && track.file;
+      if(!file || typeof file.slice !== 'function') return result;
+      const HEAD = 1024 * 1024;
+      const size = Number(file.size) || 0;
+      if(!size) return result;
+      const headBuf = await file.slice(0, Math.min(size, HEAD)).arrayBuffer();
+      let parsed = null;
+      try{ parsed = scParseEmbeddedTags(headBuf, file.name || ''); }catch(_eParse){ parsed = null; }
+      if(parsed){
+        if(parsed.title) result.title = String(parsed.title).trim();
+        if(parsed.artist) result.artist = String(parsed.artist).trim();
+        if(parsed.album) result.album = String(parsed.album).trim();
+        if(parsed.genre) result.genre = String(parsed.genre).trim() || null;
+        if(parsed.artBlob) result.artBlob = parsed.artBlob;
       }
-
-      // Fallback: ID3v1 tag in the last 128 bytes (older MP3s, genre only)
-      if(!result.genre && bytes.length > 128){
-        const tagStart = bytes.length - 128;
-        if(bytes[tagStart]===0x54 && bytes[tagStart+1]===0x41 && bytes[tagStart+2]===0x47){
-          result.genre = ID3V1_GENRES[bytes[bytes.length-1]] || null;
-        }
+      // 92.2.8 - ID3v1 (the old 128-byte tail) still holds the genre on files
+      // that carry no ID3v2 tag.
+      if(!result.genre && size > 128){
+        try{
+          const tail = new Uint8Array(await file.slice(size - 128).arrayBuffer());
+          if(tail.length === 128 && tail[0] === 0x54 && tail[1] === 0x41 && tail[2] === 0x47){
+            const g = ID3V1_GENRES[tail[127]];
+            if(g) result.genre = g;
+          }
+        }catch(_eTail){}
       }
     }catch(e){ /* not every file has readable tags — that's fine, just skip */ }
     return result;
@@ -37197,7 +37191,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
       // 72.5 - a free id, not whatever the counter happened to hold.
       const id = scNextTrackId();
       const url = URL.createObjectURL(file);
-      const track = { id, file, name: cleaned.name, artist: cleaned.artist, album: meta.album || null, url, duration: null, genre: null, gain: null, artBlob: null, artUrl: null, watermarkCleaned: cleaned.changed, dateAdded: Date.now() };
+      const track = { id, file, name: cleaned.name, artist: cleaned.artist, album: meta.album || null, url, duration: null, genre: null, gain: null, artBlob: null, artUrl: null, watermarkCleaned: cleaned.changed, dateAdded: Date.now(), _artistFromPrompt: !!scImportArtistAnswer };
       allTracks.push(track);
       playlists['All Songs'].push(id);
       // New imports land in All Songs AND Unsorted — Unsorted is now independent,
@@ -37307,25 +37301,127 @@ function startLyricsAutoScroll(keepPos, noReset) {
   }
 
   // Lazy duration + tag/art extraction shared by both import paths.
+  // 92.2.8 - A SMALL QUEUE INSTEAD OF ONE BIG BURST. Every added song called
+  // this at once: hundreds of Audio objects and hundreds of file reads in
+  // parallel right after an import. Work now runs a few songs at a time, and
+  // each song's duration probe is capped at 4 s so one unreadable file cannot
+  // hold the queue. Each song's own title, artist, album, genre and cover are
+  // written in from its tags - only what the song already has by hand wins.
+  var scTagQueue = [], scTagActive = 0, scTagRefreshTimer = null;
+  var SC_TAG_WORKERS = 3;
+  function scTagRefreshSoon(){
+    if(scTagRefreshTimer) return;
+    scTagRefreshTimer = setTimeout(function(){
+      scTagRefreshTimer = null;
+      try{ renderList(); }catch(_eR){}
+    }, 500);
+  }
+  function scMarkTagsRead(t){
+    if(!t || t.tagsRead) return;
+    t.tagsRead = 1;
+    try{ scSidecarSet(t.id, { tagsRead: 1 }); }catch(_eTr){}
+  }
+  function scApplyEmbeddedTags(t){
+    if(!t || !t.file) return Promise.resolve(false);
+    return extractTags(t).then(function(tags){
+      scMarkTagsRead(t);
+      if(!tags) return false;
+      var changed = false;
+      var man = !!t.manualOverride;
+      if(tags.genre && !t.genre){ t.genre = tags.genre; changed = true; }
+      if(tags.album && !t.album && !man){ t.album = tags.album; changed = true; }
+      if(!man && (tags.title || tags.artist)){
+        var rawName = tags.title || t.name;
+        var rawArtist = tags.artist || t.artist;
+        if(t._artistFromPrompt) rawArtist = t.artist;   // the answer given at import wins
+        var cleaned = cleanOnImport(rawName, rawArtist);
+        if(cleaned.name && cleaned.name !== t.name){ t.name = cleaned.name; changed = true; }
+        if(cleaned.artist && cleaned.artist !== t.artist){ t.artist = cleaned.artist; changed = true; }
+        if(cleaned.changed) t.watermarkCleaned = true;
+      }
+      if(tags.artBlob && !t.artBlob){
+        t.artBlob = tags.artBlob;
+        if(t.artUrl){ try{ URL.revokeObjectURL(t.artUrl); }catch(_eRev){} }
+        t.artUrl = URL.createObjectURL(tags.artBlob);
+        changed = true;
+      }
+      if(!changed) return false;
+      try{ persistTrackMeta(t); }catch(_eP){}
+      scTagRefreshSoon();
+      try{ if(typeof queue !== 'undefined' && queue[queueIndex] === t.id) updateNowPlayingArt(t); }catch(_eNp){}
+      return true;
+    }).catch(function(){ return false; });
+  }
+  function scLazyMetaOne(t){
+    return new Promise(function(resolve){
+      var left = 2;
+      function oneDone(){ if(--left <= 0) resolve(); }
+      scApplyEmbeddedTags(t).then(oneDone, oneDone);
+      try{
+        if(t._durProbe){ oneDone(); return; }
+        t._durProbe = true;
+        var a = new Audio();
+        a.preload = 'metadata';
+        var settled = false;
+        var durDone = function(){
+          if(settled) return; settled = true;
+          try{ a.removeAttribute('src'); a.load(); }catch(_eA){}
+          if(isFinite(a.duration) && a.duration > 0 && Math.abs((t.duration || 0) - a.duration) > 0.05){
+            t.duration = a.duration;
+            try{ persistTrackMeta(t); }catch(_eDp){}
+            scTagRefreshSoon();
+          }
+          oneDone();
+        };
+        a.addEventListener('loadedmetadata', durDone, { once: true });
+        a.addEventListener('error', durDone, { once: true });
+        setTimeout(durDone, 4000);
+        a.src = t.url;
+      }catch(_eDur){ oneDone(); }
+    });
+  }
   function readLazyMeta(t){
-    if(!t.url || !t.file) return;
-    const a = new Audio();
-    a.preload = 'metadata';
-    a.src = t.url;
-    a.addEventListener('loadedmetadata', () => {
-      t.duration = a.duration;
-      persistTrackMeta(t);
-      renderList();
-    });
-    extractTags(t).then(({ genre, artBlob }) => {
-      let changed = false;
-      if(genre){ t.genre = genre; changed = true; }
-      if(artBlob){ t.artBlob = artBlob; t.artUrl = URL.createObjectURL(artBlob); changed = true; }
-      if(!changed) return;
-      persistTrackMeta(t);
-      renderList();
-      if(queue[queueIndex] === t.id) updateNowPlayingArt(t);
-    });
+    if(!t || !t.url || !t.file) return;
+    if(t._lazyQueued) return;
+    t._lazyQueued = true;
+    scTagQueue.push(t);
+    scTagPump();
+  }
+  function scTagPump(){
+    while(scTagActive < SC_TAG_WORKERS && scTagQueue.length){
+      var t = scTagQueue.shift();
+      scTagActive++;
+      scLazyMetaOne(t).catch(function(){}).then(function(){
+        scTagActive--;
+        if(scTagQueue.length) scTagPump();
+      });
+    }
+  }
+  // 92.2.8 - FILL THE TAGS OF SONGS THAT WERE IMPORTED BEFORE THIS BUILD.
+  // Songs added as bare files came in with only the file name, genre and
+  // cover. Each one is read once (a 1 MB head, a few at a time) and its own
+  // title, artist, album, genre and cover are written in. A song already read
+  // or edited by hand is left alone.
+  function scTagBackfillRun(){
+    if(window.__scTagBackfillOn) return;
+    var due = [];
+    try{
+      due = allTracks.filter(function(t){
+        return t && t.file && !t.tagsRead && !t._lazyQueued && !t.manualOverride;
+      });
+    }catch(_eDue){ due = []; }
+    if(!due.length) return;
+    window.__scTagBackfillOn = true;
+    var i = 0;
+    function step(){
+      if(i >= due.length){ window.__scTagBackfillOn = false; return; }
+      var part = due.slice(i, i + 4);
+      i += part.length;
+      Promise.all(part.map(function(t){
+        return scApplyEmbeddedTags(t).catch(function(){});
+      })).then(function(){ setTimeout(step, 80); });
+    }
+    setTimeout(step, 250);
   }
 
   function openListMoreMenu(ids, isAllSongs, canDelete){
