@@ -27401,7 +27401,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '92.2.3';
+  const APP_VERSION = '92.2.4';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -28084,6 +28084,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+    { version: '92.2.4', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.2.3', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
   // 80.7.3 - THE MENU BELONGS TO THE SONG ON THE SCREEN.
   // The vertical dots on the player read the deck queue and nothing else, so a
@@ -35478,7 +35479,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
         var size = 0, age = null;
         try{ var st = await FS.stat({ path: names[i], directory: 'CACHE' }); size = (st && st.size) || 0; age = (st && st.mtime) || null; }catch(_e){ }
         // Never pull a file out from under a share sheet that is still up.
-        if(age && (Date.now() - age) < 180000) continue;
+        // 92.2.4 - a 2.7 GB export can take many minutes to upload, so wait
+        // half an hour before Free up space may take an export zip away.
+        if(age && (Date.now() - age) < 30 * 60 * 1000) continue;
         try{ await FS.deleteFile({ path: names[i], directory: 'CACHE' }); out.files++; out.bytes += size; }catch(_e){ }
       }
     }catch(_e){ }
@@ -44284,7 +44287,7 @@ function _fallbackCopy(text){
               try{
                 setTimeout(function(){
                   try{ FS.deleteFile({ path: filename, directory: 'CACHE' }).catch(function(){}); }catch(_e){ }
-                }, 90 * 1000);
+                }, 30 * 60 * 1000);
               }catch(_e){ }
             }).catch(function(){ resolve(true); });
           }
@@ -44731,15 +44734,12 @@ function _fallbackCopy(text){
       let allZipNames = [];
       let zipPrefix = '';
       let streamErrMsg = '';
+      let zipReader = null;
       // 92.2.2 - A ZIP MADE ON ANOTHER DEVICE MUST STILL BE READ. A backup that
       // was saved inside a folder, written with a different letter case, or
       // carrying backslashes in its entry names is looked up by its clean name.
       const normZipName = (n) => String(n || '').replace(/\\/g, '/').replace(/^\.?\//, '').replace(/\/+/g, '/');
-      try{
-        const reader = makeStreamingZipReader(file);
-        const entries = await reader.readEntries();
-        const byName = {};
-        for(const e of entries){ if(!e.isDir) byName[e.name] = e; }
+      const streamApiFromMap = (byName) => {
         allZipNames = Object.keys(byName);
         const findEntry = (name) => {
           if(!name) return null;
@@ -44757,24 +44757,46 @@ function _fallbackCopy(text){
           const entry = findEntry(name);
           if(!entry) return null;
           const doAsync = async (t) => {
-            if(t === 'string') return reader.readEntryText(entry);
-            if(t === 'arraybuffer') return reader.readEntryBlob(entry);
-            if(t === 'blob'){ const ab = await reader.readEntryBlob(entry); return new Blob([ab]); }
-            if(t === 'uint8array'){ const ab = await reader.readEntryBlob(entry); return new Uint8Array(ab); }
+            if(t === 'string') return zipReader.readEntryText(entry);
+            if(t === 'arraybuffer') return zipReader.readEntryBlob(entry);
+            if(t === 'blob'){ const ab = await zipReader.readEntryBlob(entry); return new Blob([ab]); }
+            if(t === 'uint8array'){ const ab = await zipReader.readEntryBlob(entry); return new Uint8Array(ab); }
             throw new Error('unsupported async type ' + t);
           };
           return { async: doAsync };
         };
-        zipApi = {
+        return {
           _stream: true,
           has(name){ return !!findEntry(name); },
           file(name){ return streamEntry(name); }
         };
+      };
+      try{
+        zipReader = makeStreamingZipReader(file);
+        const entries = await zipReader.readEntries();
+        const byName = {};
+        for(const e of entries){ if(!e.isDir) byName[e.name] = e; }
+        zipApi = streamApiFromMap(byName);
         usingStream = true;
       }catch(streamErr){
         streamErrMsg = (streamErr && streamErr.message) || String(streamErr || '');
         // Fall back to JSZip for any zip the streaming reader cannot open.
         console.log('Streaming import unavailable (' + streamErrMsg + '), using JSZip fallback.');
+      }
+      // 92.2.4 - A CUT-OFF BIG EXPORT STILL IMPORTS. Before JSZip gives up on a
+      // file with no readable directory, walk its local file headers and read
+      // what did land (usually every song).
+      if(!usingStream && zipReader){
+        try{
+          const rec = await zipReader.recoverEntries();
+          const recByName = {};
+          for(const e of (rec || [])){ if(!e.isDir) recByName[e.name] = e; }
+          if(Object.keys(recByName).length){
+            zipApi = streamApiFromMap(recByName);
+            usingStream = true;
+            console.log('Zip directory could not be read; recovered ' + allZipNames.length + ' files from the archive.');
+          }
+        }catch(_eRecover1){}
       }
       if(!usingStream){
         if(typeof JSZip === 'undefined'){
@@ -44814,22 +44836,43 @@ function _fallbackCopy(text){
       // at the root, else one folder down, and read every other entry relative
       // to that same folder. A zip with no manifest but audio files in it is a
       // songs-only export: import its audio instead of refusing the file.
-      let manifestEntry = zipApi.file('manifest.json');
-      if(!manifestEntry){
+      const findNestedManifest = () => {
         for(const n of allZipNames){
           const nn = normZipName(n);
           if(/^[^/]+\/manifest\.json$/i.test(nn)){
             zipPrefix = nn.slice(0, nn.length - 'manifest.json'.length);
-            manifestEntry = zipApi.file('manifest.json');
-            if(manifestEntry) break;
+            const me = zipApi.file('manifest.json');
+            if(me) return me;
           }
         }
+        return null;
+      };
+      const AUDIO_ENTRY_RE = /\.(mp3|m4a|wav|ogg|flac|aac|wma|opus|aiff|alac|m4b|mp2|mp1)$/i;
+      let manifestEntry = zipApi.file('manifest.json');
+      if(!manifestEntry) manifestEntry = findNestedManifest();
+      // 92.2.4 - the directory read as empty (a cut-off big export can leave a
+      // false end record inside the audio data): walk the local headers instead.
+      if(!manifestEntry && zipReader && !allZipNames.some(n => AUDIO_ENTRY_RE.test(normZipName(n)))){
+        try{
+          const rec = await zipReader.recoverEntries();
+          const recByName = {};
+          for(const e of (rec || [])){ if(!e.isDir) recByName[e.name] = e; }
+          if(Object.keys(recByName).length){
+            zipPrefix = '';
+            zipApi = streamApiFromMap(recByName);
+            manifestEntry = zipApi.file('manifest.json') || findNestedManifest();
+            console.log('Zip directory could not be read; recovered ' + allZipNames.length + ' files' + (manifestEntry ? ' with the library file.' : ' without the library file.'));
+          }
+        }catch(_eRecover2){}
       }
-      let manifest;
+      let manifest = null;
       if(manifestEntry){
-        manifest = JSON.parse(await manifestEntry.async('string'));
-      } else {
-        const audioEntries = allZipNames.filter(n => /\.(mp3|m4a|wav|ogg|flac|aac|wma|opus|aiff|alac|m4b|mp2|mp1)$/i.test(normZipName(n)));
+        // 92.2.4 - a cut-off export can leave the manifest half written. An
+        // unreadable manifest is treated as missing, so the songs still import.
+        try{ manifest = JSON.parse(await manifestEntry.async('string')); }catch(_eMan){ manifest = null; }
+      }
+      if(!manifest){
+        const audioEntries = allZipNames.filter(n => AUDIO_ENTRY_RE.test(normZipName(n)));
         if(!audioEntries.length){
           toast('That doesn\'t look like a SideCut library file.', 6000);
           return;
@@ -45641,7 +45684,94 @@ function _fallbackCopy(text){
       const ab = await readEntryBlob(entry);
       return new TextDecoder().decode(ab);
     }
-    return { readEntries, readEntryBlob, readEntryText };
+    // 92.2.4 - A BIG EXPORT CAN ARRIVE WITHOUT ITS DIRECTORY. The phone writes
+    // the zip to its cache and the share sheet copies it; if that copy stops
+    // early, the end of the file (the central directory, and manifest.json,
+    // which is written last) is gone while every song before it is still there.
+    // Walk the local file headers from the start and hand back every file that
+    // landed. Reads in 8 MB slices and finds signatures with indexOf, so a
+    // multi-GB backup does not become a byte-by-byte loop.
+    async function recoverEntries(){
+      const CHUNK = 8 * 1024 * 1024;
+      const found = [];
+      const dec = new TextDecoder('latin1');
+      let carry = new Uint8Array(0);
+      for(let off = 0; off < file.size; off += CHUNK){
+        const len = Math.min(CHUNK, file.size - off);
+        const chunk = await rdU8(off, len);
+        let buf = chunk;
+        if(carry.length){
+          buf = new Uint8Array(carry.length + chunk.length);
+          buf.set(carry, 0);
+          buf.set(chunk, carry.length);
+        }
+        const bufStart = off - carry.length;
+        const str = dec.decode(buf);
+        let idx = 0;
+        while((idx = str.indexOf('PK\u0003\u0004', idx)) !== -1){
+          const pos = bufStart + idx;
+          idx += 4;
+          let e = null;
+          try{
+            const lh = await rdU8(pos, 30);
+            if(lh.length === 30){
+              const flags = u16(lh, 6);
+              const method = u16(lh, 8);
+              const nameLen = u16(lh, 26);
+              const extraLen = u16(lh, 28);
+              if((method === 0 || method === 8) && nameLen > 0 && nameLen < 512 && extraLen < 4096 && !(flags & 0x1)){
+                const nb = await rdU8(pos + 30, nameLen);
+                if(nb.length === nameLen){
+                  const nm = new TextDecoder().decode(nb);
+                  if(nm && !/[\u0000-\u001f]/.test(nm)){
+                    e = { name: nm, method, flags, localOff: pos, dataStart: pos + 30 + nameLen + extraLen,
+                          compSize: u32(lh, 18), uncompSize: u32(lh, 22), isDir: nm.endsWith('/') };
+                  }
+                }
+              }
+            }
+          }catch(_eRecHdr){ e = null; }
+          if(e) found.push(e);
+        }
+        carry = buf.slice(buf.length > 3 ? buf.length - 3 : 0);
+      }
+      found.sort((a, b) => a.localOff - b.localOff);
+      const uniq = [];
+      for(const e of found){ if(!uniq.length || uniq[uniq.length-1].localOff !== e.localOff) uniq.push(e); }
+      // Streaming-mode local headers carry sizes of 0; the real sizes sit in the
+      // data descriptor right before the next header, or at the end of a full
+      // archive. The last entry of a cut-off file ends at the end of the file.
+      for(let i = 0; i < uniq.length; i++){
+        const e = uniq[i];
+        if(e.compSize > 0 && !(e.flags & 0x8)) continue;
+        const next = (i + 1 < uniq.length) ? uniq[i+1].localOff : file.size;
+        let done = false;
+        if(next - e.dataStart >= 16){
+          try{
+            const d = await rdU8(next - 16, 16);
+            if(d.length === 16 && d[0]===0x50 && d[1]===0x4b && d[2]===0x07 && d[3]===0x08){
+              const cs = u32(d, 8);
+              if(cs === next - 16 - e.dataStart){ e.compSize = cs; e.uncompSize = u32(d, 12); done = true; }
+            }
+          }catch(_eDesc1){}
+        }
+        if(!done && next - e.dataStart >= 12){
+          try{
+            const d = await rdU8(next - 12, 12);
+            if(d.length === 12){
+              const cs = u32(d, 4);
+              if(cs === next - 12 - e.dataStart){ e.compSize = cs; e.uncompSize = u32(d, 8); done = true; }
+            }
+          }catch(_eDesc2){}
+        }
+        if(!done){
+          e.compSize = Math.max(0, next - e.dataStart);
+          e.uncompSize = e.compSize;
+        }
+      }
+      return uniq;
+    }
+    return { readEntries, readEntryBlob, readEntryText, recoverEntries };
   }
 
   // ---------------- Playback (with crossfade) ----------------
