@@ -5860,6 +5860,20 @@ html, body{ max-width:100%; overflow-x:hidden; }
   </div>
 </div>
 
+<!-- Delete everything confirmation modal (three steps, 92.2.6) -->
+<div class="modal-backdrop" id="wipeAllBackdrop" style="z-index:10060;">
+  <div class="modal" style="max-width:400px;">
+    <h3 id="wipeAllTitle">Delete everything?</h3>
+    <div id="wipeAllBody" style="font-size:13px; color:var(--ink-dim); text-align:left; line-height:1.55; padding:6px 0;"></div>
+    <input id="wipeAllType" placeholder="DELETE" autocomplete="off" spellcheck="false" autocapitalize="characters" style="display:none; text-align:center; letter-spacing:2px; font-weight:700;">
+    <div id="wipeAllStep" style="font-size:11px; color:var(--ink-dim); text-align:center; margin-top:4px;">Step 1 of 3</div>
+    <div class="modal-btns">
+      <button class="cancel" id="wipeAllCancel" style="flex:1;">Cancel</button>
+      <button class="confirm" id="wipeAllNext" style="flex:1; background:#ff6b6b;">Continue</button>
+    </div>
+  </div>
+</div>
+
 <!-- Add-to-playlist modal (buttons, no typing) -->
 <div class="modal-backdrop" id="addToPlaylistBackdrop">
   <div class="modal">
@@ -6714,6 +6728,11 @@ html, body{ max-width:100%; overflow-x:hidden; }
             <button class="tab" id="storageCompactBtn" style="flex:1; padding:10px; font-size:13px;">Compact library</button>
           </div>
           <div style="font-size:11px; color:var(--ink-dim); margin-top:8px; line-height:1.55;">Compacting moves each song's audio out of the record the app reads when it starts. It runs on its own a few songs at a time; this does the whole library at once, and it is safe to interrupt.</div>
+          <div style="height:1px; background:var(--line); margin:14px 0 10px;"></div>
+          <div style="display:flex; gap:8px;">
+            <button class="tab" id="storageWipeAllBtn" style="flex:1; padding:10px; font-size:13px; color:#ff6b6b; border-color:rgba(255,107,107,0.35); background:rgba(255,107,107,0.08);">Delete everything</button>
+          </div>
+          <div style="font-size:11px; color:var(--ink-dim); margin-top:8px; line-height:1.55;">Erases every song, cover, playlist, album, listening stat, setting and saved rollback copy from this device. Export a backup first — this cannot be undone.</div>
         </div>
       </div>
       <!-- Collapsible: Versions -->
@@ -27555,7 +27574,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '92.2.5';
+  const APP_VERSION = '92.2.6';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -27844,7 +27863,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
     function markDirty(){
       try{
-        if(!isNative()) return;
+        if(!isNative() || window.__scWipingAll) return;
         dirty = true;
         if(timer) clearTimeout(timer);
         timer = setTimeout(flushSnapshot, 1500);
@@ -27929,7 +27948,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
     async function flushSnapshot(){
       try{
-        if(!isNative() || writing) return;
+        if(!isNative() || writing || window.__scWipingAll) return;
         writing = true;
         try{
           if(timer){ clearTimeout(timer); timer = null; }
@@ -28011,6 +28030,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     try{
       var _origSet = Storage.prototype.setItem, _origRem = Storage.prototype.removeItem, _origClr = Storage.prototype.clear;
       Storage.prototype.setItem = function(k, v){
+        if(this === window.localStorage && window.__scWipingAll) return;
         var r = _origSet.call(this, k, v);
         if(this === window.localStorage) markDirty();
         return r;
@@ -28238,6 +28258,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+    { version: '92.2.6', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.2.5', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.2.4', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
     { version: '92.2.3', date: 'December 25, 2026', title: 'Quiet update', silent: true, items: [] },
@@ -35302,6 +35323,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }catch(e){ return value; }
   }
   async function dbPut(storeName, value){
+    if(window.__scWipingAll) return false;
     try{
       value = await scProtectUserRow(storeName, value);
       const db = await openDB();
@@ -35752,6 +35774,155 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }catch(e){ toast('Could not free that up — nothing was removed.', 3500); }
   }
   window.__scFreeUpSpace = scFreeUpSpace;
+
+  // ─── Delete everything (92.2.6) ─────────────────────────────────────────────
+  // The one button that erases this device's SideCut data. Three confirmations
+  // stand between the tap and the wipe: what goes, the exact counts, and typing
+  // DELETE. Nothing is touched until the third one is answered.
+  var scWipeBusy = false;
+  async function scWipeHostCounts(){
+    var audioBytes = 0;
+    allTracks.forEach(function(t){ if(t.file && t.file.size) audioBytes += t.file.size; });
+    var snaps = 0;
+    try{ snaps = (await scMetaSnapshotRows()).length; }catch(_e){}
+    var playlistCount = 0;
+    try{
+      Object.keys(playlists || {}).forEach(function(n){
+        if(n === 'All Songs' || n === 'Favorites' || n === 'Unsorted') return;
+        playlistCount++;
+      });
+    }catch(_e){}
+    var albumCount = 0;
+    try{ albumCount = Object.keys(userAlbums || {}).length; }catch(_e){}
+    return { songs: allTracks.length, bytes: audioBytes, playlists: playlistCount, albums: albumCount, snaps: snaps };
+  }
+  async function scDeleteEverything(){
+    if(scWipeBusy) return { ok: false, busy: true };
+    scWipeBusy = true;
+    // Stop every writer: pagehide handlers, the snapshot mirror and dbPut all
+    // check this flag, so nothing writes a row back after the wipe and before
+    // the reload.
+    window.__scWipingAll = true;
+    try{ try{ if(typeof pauseAll === 'function') pauseAll(); }catch(_e1){} }catch(_e2){}
+    try{
+      document.querySelectorAll('audio,video').forEach(function(el){
+        try{ el.pause(); el.removeAttribute('src'); el.load(); }catch(_e3){}
+      });
+    }catch(_e4){}
+    try{ if(navigator.mediaSession) navigator.mediaSession.metadata = null; }catch(_e5){}
+    // Own export zips in the cache directory (skip the age guard on purpose).
+    try{
+      var FS = scCapFs();
+      if(FS && typeof FS.deleteFile === 'function'){
+        var names = await scOwnCacheFiles();
+        for(var i = 0; i < names.length; i++){
+          try{ await FS.deleteFile({ path: names[i], directory: 'CACHE' }); }catch(_e6){}
+        }
+      }
+    }catch(_e7){}
+    // The on-device settings mirror: without deleting it, the next boot would
+    // see empty stores and restore playlists and settings from it.
+    try{
+      var FS2 = scCapFs();
+      if(FS2 && typeof FS2.deleteFile === 'function'){
+        try{ await FS2.deleteFile({ path: 'sidecut-snapshot.json', directory: 'DATA' }); }catch(_e8){}
+      }
+    }catch(_e9){}
+    try{
+      if(window.caches && typeof caches.keys === 'function'){
+        var ck = await caches.keys();
+        for(var ci = 0; ci < ck.length; ci++){ try{ await caches.delete(ck[ci]); }catch(_e10){} }
+      }
+    }catch(_e11){}
+    try{
+      if(dbPromise){
+        try{ var _db = await dbPromise; if(_db && _db.close) _db.close(); }catch(_e12){}
+        dbPromise = null;
+      }
+      await new Promise(function(resolve){
+        try{
+          var req = indexedDB.deleteDatabase(DB_NAME);
+          req.onsuccess = req.onerror = req.onblocked = function(){ resolve(); };
+          setTimeout(resolve, 2500);
+        }catch(_e13){ resolve(); }
+      });
+    }catch(_e14){}
+    try{ localStorage.clear(); }catch(_e15){}
+    try{ sessionStorage.clear(); }catch(_e16){}
+    try{ allTracks.length = 0; }catch(_e17){}
+    return { ok: true };
+  }
+  window.__scDeleteEverything = scDeleteEverything;
+  window.__scWipeHostCounts = scWipeHostCounts;
+
+  // Three-step confirmation dialog for the Delete everything button.
+  (function(){
+    var bd = $('wipeAllBackdrop');
+    var btn = $('storageWipeAllBtn');
+    if(!bd || !btn) return;
+    var step = 0;
+    var countsHtml = null;
+    var titleEl = $('wipeAllTitle'), bodyEl = $('wipeAllBody'), typeEl = $('wipeAllType');
+    var nextEl = $('wipeAllNext'), cancelEl = $('wipeAllCancel'), stepEl = $('wipeAllStep');
+    function closeWipe(){
+      step = 0;
+      bd.style.display = 'none';
+      if(typeEl){ typeEl.value = ''; typeEl.style.display = 'none'; }
+      if(nextEl){ nextEl.disabled = false; nextEl.textContent = 'Continue'; }
+    }
+    function paintWipe(){
+      if(!step) return;
+      if(typeEl){ typeEl.value = ''; typeEl.style.display = step === 3 ? 'block' : 'none'; }
+      if(nextEl){ nextEl.disabled = step === 3; nextEl.textContent = step === 3 ? 'Delete everything' : (step === 1 ? 'Continue' : 'Yes, I am sure'); }
+      if(stepEl) stepEl.textContent = 'Step ' + step + ' of 3';
+      if(step === 1){
+        titleEl.textContent = 'Delete everything?';
+        bodyEl.innerHTML = 'This erases <b>all your songs and cover art</b>, every <b>playlist and album</b>, your <b>listening stats and streak</b>, every <b>setting</b>, and all <b>saved rollback copies</b> from this device.<br><br>SideCut cannot bring them back. If you want a copy, export a backup first.';
+      } else if(step === 2){
+        titleEl.textContent = 'Are you sure?';
+        bodyEl.innerHTML = 'About to be permanently erased:<br><br>' + (countsHtml || 'Reading what is on this device…');
+      } else if(step === 3){
+        titleEl.textContent = 'Last confirmation';
+        bodyEl.innerHTML = 'Type <b>DELETE</b> below to confirm. This is the last step — there is no undo.';
+      }
+    }
+    function openWipe(){
+      countsHtml = null;
+      scWipeHostCounts().then(function(c){
+        countsHtml = '<b>' + c.songs + ' song' + (c.songs === 1 ? '' : 's') + '</b> (' + scFmtBytes(c.bytes) + ')<br>'
+          + '<b>' + c.playlists + ' playlist' + (c.playlists === 1 ? '' : 's') + '</b><br>'
+          + '<b>' + c.albums + ' album' + (c.albums === 1 ? '' : 's') + '</b><br>'
+          + '<b>' + c.snaps + ' rollback cop' + (c.snaps === 1 ? 'y' : 'ies') + '</b><br><br>This cannot be undone.';
+        if(step === 2) paintWipe();
+      }).catch(function(){
+        countsHtml = 'All songs, playlists, albums, stats, settings and rollback copies.<br><br>This cannot be undone.';
+        if(step === 2) paintWipe();
+      });
+      step = 1;
+      bd.style.display = 'flex';
+      paintWipe();
+    }
+    btn.addEventListener('click', openWipe);
+    cancelEl.addEventListener('click', closeWipe);
+    bd.addEventListener('click', function(e){ if(e.target === bd) closeWipe(); });
+    if(typeEl){
+      typeEl.addEventListener('input', function(){
+        if(nextEl) nextEl.disabled = !(step === 3 && typeEl.value.trim() === 'DELETE');
+      });
+    }
+    nextEl.addEventListener('click', async function(){
+      if(nextEl.disabled) return;
+      if(step === 1){ step = 2; paintWipe(); return; }
+      if(step === 2){ step = 3; paintWipe(); return; }
+      if(step === 3){
+        if(!typeEl || typeEl.value.trim() !== 'DELETE'){ nextEl.disabled = true; return; }
+        nextEl.disabled = true;
+        nextEl.textContent = 'Deleting…';
+        try{ await scDeleteEverything(); }catch(_eW){}
+        try{ location.reload(); }catch(_eR){ try{ location.href = location.href; }catch(_eR2){} }
+      }
+    });
+  })();
 
   function saveMeta(){
     // 72.3 - the playlists row is written unconditionally. This used to return
@@ -44485,6 +44656,13 @@ function _fallbackCopy(text){
     try{
       const zip = new JSZip();
       let missing = 0;
+      // 92.2.6 - THE LIBRARY FILE GOES IN FIRST. manifest.json used to be the
+      // last entry of the zip, so a copy that stopped early (the 2.7 GB share
+      // sheet) lost the manifest first: the songs before the cut imported as raw
+      // files with filenames for names, no artists, no playlists and no settings.
+      // Written first, the manifest survives any cut and the audio that did land
+      // imports with its real names, albums, playlists and settings.
+      const audioJobs = [];
       for(let i=0; i<tracks.length; i++){
         const t = tracks[i];
         if(!t){ missing++; exportState.done++; refreshExportNotif(); continue; }
@@ -44498,7 +44676,7 @@ function _fallbackCopy(text){
           // buffer allocation failed") on big libraries — JSZip reads Blobs
           // lazily during generation, so we never materialize a second copy of
           // each file in the JS heap at once.
-          zip.file(zipPath, t.file);
+          audioJobs.push([zipPath, t.file]);
           exportState.bytesDone += (t.file.size || 0);
         } else {
           missing++;
@@ -44516,7 +44694,7 @@ function _fallbackCopy(text){
         });
         if(!opts.songsOnly && t.artBlob){
           // Covers are tiny; still pass the Blob directly to avoid extra copies.
-          zip.file(`covers/${t.id}.jpg`, t.artBlob);
+          audioJobs.push([`covers/${t.id}.jpg`, t.artBlob]);
           exportState.bytesDone += (t.artBlob.size || 0);
         }
         exportState.done++;
@@ -44530,8 +44708,12 @@ function _fallbackCopy(text){
       // Optional settings/stats (library export only) injected by the caller.
       if(!opts.songsOnly){
         if(opts.attachManifestExtras) await opts.attachManifestExtras(manifest);
+        // 92.2.6 - first entry of the archive, so a cut-off copy keeps it.
         zip.file('manifest.json', JSON.stringify(manifest));
       }
+      // The audio and covers follow the manifest in the order they always had
+      // inside a track (song then its cover). Blobs are handed over lazily.
+      for(let j=0; j<audioJobs.length; j++) zip.file(audioJobs[j][0], audioJobs[j][1]);
 
       exportState.phase = 'compressing';
       exportState.compressStartedAt = Date.now();
@@ -44923,7 +45105,15 @@ function _fallbackCopy(text){
         return {
           _stream: true,
           has(name){ return !!findEntry(name); },
-          file(name){ return streamEntry(name); }
+          file(name){ return streamEntry(name); },
+          // 92.2.6 - the first bytes of one entry (tags live at the head).
+          async head(name, maxBytes){
+            const entry = findEntry(name);
+            if(!entry) return null;
+            if(zipReader && typeof zipReader.readEntryHead === 'function') return await zipReader.readEntryHead(entry, maxBytes || 1048576);
+            const ab = await zipReader.readEntryBlob(entry);
+            return ab.slice(0, Math.min(ab.byteLength, maxBytes || 1048576));
+          }
         };
       };
       try{
@@ -44982,7 +45172,13 @@ function _fallbackCopy(text){
         zipApi = {
           _stream: false,
           has(name){ return !!jsEntry(name); },
-          file(name){ return jsEntry(name); }
+          file(name){ return jsEntry(name); },
+          async head(name, maxBytes){
+            const e = jsEntry(name);
+            if(!e) return null;
+            const ab = await e.async('arraybuffer');
+            return ab.slice(0, Math.min(ab.byteLength, maxBytes || 1048576));
+          }
         };
       }
 
@@ -45026,19 +45222,44 @@ function _fallbackCopy(text){
         // unreadable manifest is treated as missing, so the songs still import.
         try{ manifest = JSON.parse(await manifestEntry.async('string')); }catch(_eMan){ manifest = null; }
       }
+      // 92.2.6 - set when the library file was lost and the rows below are read
+      // out of the audio files' own tags instead.
+      let recoveredManifest = false;
+      const recoveredArtByPath = {};
       if(!manifest){
         const audioEntries = allZipNames.filter(n => AUDIO_ENTRY_RE.test(normZipName(n)));
         if(!audioEntries.length){
           toast('That doesn\'t look like a SideCut library file.', 6000);
           return;
         }
-        manifest = {
-          version: 2, playlists: {}, stats: {},
-          tracks: audioEntries.map((n, i) => {
-            const base = normZipName(n).split('/').pop().replace(/\.[^.]+$/, '');
-            return { id: 'z' + (i + 1), name: base, artist: 'Unknown artist', path: n };
-          })
-        };
+        recoveredManifest = true;
+        manifest = { version: 2, playlists: {}, stats: {}, tracks: [] };
+        // 92.2.6 - THE LIBRARY FILE DID NOT SURVIVE THE COPY, SO ASK THE AUDIO.
+        // Every song SideCut converts carries its own ID3 / Vorbis / MP4 tag
+        // (title, artist, album, cover). Read it from each file so the songs come
+        // back with their real names instead of filenames and "Unknown artist".
+        for(let i = 0; i < audioEntries.length; i++){
+          const n = audioEntries[i];
+          const base = normZipName(n).split('/').pop().replace(/\.[^.]+$/, '');
+          let tags = null;
+          try{
+            const head = await zipApi.head(n, 1024 * 1024);
+            tags = scParseEmbeddedTags(head, n);
+          }catch(_eTag){ tags = null; }
+          if(!tags) tags = { title:'', artist:'', album:'', genre:'', artBlob:null };
+          if(tags.artBlob) recoveredArtByPath[n] = tags.artBlob;
+          manifest.tracks.push({
+            id: 'z' + (i + 1),
+            name: tags.title || base,
+            artist: tags.artist || 'Unknown artist',
+            album: tags.album || null,
+            genre: tags.genre || null,
+            path: n,
+            duration: null,
+            hasCover: false,
+            _tagsFromAudio: !!(tags.title || tags.artist || tags.album)
+          });
+        }
       }
       const isV2 = manifest.version === 2;
       // 71.9 - A ZIP THIS APP MADE FOR ALBUMS IS NOT A PLAYLIST ZIP. An album
@@ -45083,6 +45304,7 @@ function _fallbackCopy(text){
         }catch(e){}
       }
       let count = 0;
+      let upgradedCount = 0;
       // Manifest ids (e.g. "t3") come from whatever device/session produced this
       // export and are NOT globally unique — this library's own counter also
       // produces "t3" etc, so a raw id match here does not mean "same track",
@@ -45132,11 +45354,40 @@ function _fallbackCopy(text){
         // Flush as we go — see the memory note above the storeBatch declaration.
         if(storeBatch.length >= 4) await flushStoreBatch();
         if(window.__scMark) __scMark('importing a backup zip (' + count + ' songs done)');
-        const existing = findExistingByContent(m);
+        let existing = null;
+        // 92.2.6 - a zip imported before the tags were read left raw rows named
+        // after the archive file ("t14", "Unknown artist"). Importing the same
+        // backup again upgrades those rows in place instead of making duplicates.
+        if(recoveredManifest && m._tagsFromAudio){
+          const rawBase = normZipName(m.path || '').split('/').pop().replace(/\.[^.]+$/, '').toLowerCase();
+          for(const raw of allTracks){
+            if(raw && raw.artist === 'Unknown artist' && !raw.album && String(raw.name || '').toLowerCase() === rawBase){
+              existing = raw;
+              break;
+            }
+          }
+        }
+        if(!existing) existing = findExistingByContent(m);
         if(existing){ 
           idRemap[m.id] = existing.id; 
           // Update existing track with additional metadata from v2 export
           if(isV2){
+            // 92.2.6 - a raw row from a manifest-less import is upgraded in place.
+            if(recoveredManifest && m._tagsFromAudio){
+              const cleanedE = cleanOnImport(m.name || existing.name || 'Untitled', m.artist || 'Unknown artist');
+              const rawBaseE = normZipName(m.path || '').split('/').pop().replace(/\.[^.]+$/, '');
+              if(m.artist && m.artist !== 'Unknown artist' && existing.artist === 'Unknown artist') existing.artist = cleanedE.artist;
+              if(m.name && m.name !== 'Untitled' && (!existing.name || existing.name === rawBaseE)) existing.name = cleanedE.name;
+              if(m.album && !existing.album) existing.album = m.album;
+              if(m.genre && !existing.genre) existing.genre = m.genre;
+              const _rawTagArt = recoveredArtByPath[m.path];
+              if(_rawTagArt && !existing.artBlob){
+                existing.artBlob = _rawTagArt;
+                if(existing.artUrl) try{ URL.revokeObjectURL(existing.artUrl); }catch(e){}
+                existing.artUrl = URL.createObjectURL(_rawTagArt);
+              }
+              upgradedCount++;
+            }
             if(m.album !== undefined && m.album && !existing.album) existing.album = m.album;
             if(m.bpm !== undefined && existing.bpm === undefined) existing.bpm = m.bpm;
             if(m.genre !== undefined && existing.genre === undefined) existing.genre = m.genre;
@@ -45164,6 +45415,19 @@ function _fallbackCopy(text){
                 existing.artUrl = URL.createObjectURL(coverBlob);
               }
             }
+            // 92.2.6 - a metadata-only row gets its audio when this import can
+            // supply the file.
+            if(m.path && !existing.file){
+              const _fixEntry = zipApi.file(m.path);
+              if(_fixEntry){
+                if(window.__scMark) __scMark('importing "' + (m.name || 'Untitled') + '"');
+                const _fixBlob = await _fixEntry.async('blob');
+                if(_fixBlob){
+                  existing.file = _fixBlob;
+                  try{ existing.url = URL.createObjectURL(_fixBlob); existing._noAudio = false; }catch(_eFixUrl){}
+                }
+              }
+            }
             storeBatch.push(buildTrackRecord(existing));
           }
           continue; 
@@ -45173,7 +45437,9 @@ function _fallbackCopy(text){
         // info but no audio file) import too, without audio: albums and
         // playlists reference them, and skipping them silently dropped exactly
         // the rows an album needed to resolve on the new device.
-        if(m.path && !entry) continue;
+        // 92.2.6 - the same applies to a song whose audio did not make it into a
+        // cut-off zip: keep its metadata row so the library list, albums and
+        // playlists stay whole and a later full import can fill the audio in.
         if(window.__scMark) __scMark('importing "' + (m.name || 'Untitled') + '" (song ' + (count + 1) + ')');
         const blob = entry ? await entry.async('blob') : null;
         const url = blob ? URL.createObjectURL(blob) : null;
@@ -45213,7 +45479,7 @@ function _fallbackCopy(text){
           manualOverride: m.manualOverride || false
         };
         
-        // Import cover art from v2 export
+        // Import cover art from v2 export (or the audio's own tag on a recovered backup)
         if(isV2 && m.hasCover){
           const coverEntry = zipApi.file(`covers/${m.id}.jpg`);
           if(coverEntry){
@@ -45222,6 +45488,9 @@ function _fallbackCopy(text){
             track.artBlob = coverBlob;
             track.artUrl = URL.createObjectURL(coverBlob);
           }
+        } else if(recoveredManifest && m.path && recoveredArtByPath[m.path] && !track.artBlob){
+          track.artBlob = recoveredArtByPath[m.path];
+          track.artUrl = URL.createObjectURL(track.artBlob);
         }
         
         allTracks.push(track);
@@ -45722,7 +45991,7 @@ function _fallbackCopy(text){
         renderTabs();
         renderList();
         const withPlays = (manifest.tracks || []).filter(m => m.playCount > 0).length;
-        toast(`Imported ${count} track${count===1?'':'s'}${withPlays ? ' (' + withPlays + ' with play history)' : ''}${targetPlaylist ? ` into "${targetPlaylist}"` : ''}${manifest.settings ? ' + all settings' : ''}`);
+        toast(`Imported ${count} track${count===1?'':'s'}${withPlays ? ' (' + withPlays + ' with play history)' : ''}${upgradedCount ? ' — ' + upgradedCount + ' updated' : ''}${recoveredManifest ? ' — names read from the song tags' : ''}${targetPlaylist ? ` into "${targetPlaylist}"` : ''}${manifest.settings ? ' + all settings' : ''}`);
       }
     }catch(e){
       console.error(e);
@@ -45839,6 +46108,23 @@ function _fallbackCopy(text){
       const ab = await readEntryBlob(entry);
       return new TextDecoder().decode(ab);
     }
+    // 92.2.6 - THE FIRST BYTES OF ONE ENTRY. The embedded tags of an MP3, WAV
+    // or FLAC sit at the head of the file, so a cut-off backup whose manifest is
+    // gone can read every song's real title, artist, album and cover without
+    // inflating the whole file twice.
+    async function readEntryHead(entry, maxBytes){
+      const start = await dataStart(entry);
+      const want = Math.max(1, maxBytes || (1024 * 1024));
+      if(entry.method === 0){
+        const len = Math.min(entry.compSize > 0 ? entry.compSize : want, want);
+        return await file.slice(start, start + len).arrayBuffer();
+      }
+      if(entry.method === 8){
+        const ab = await readEntryBlob(entry);
+        return ab.byteLength > want ? ab.slice(0, want) : ab;
+      }
+      return await readEntryBlob(entry);
+    }
     // 92.2.4 - A BIG EXPORT CAN ARRIVE WITHOUT ITS DIRECTORY. The phone writes
     // the zip to its cache and the share sheet copies it; if that copy stops
     // early, the end of the file (the central directory, and manifest.json,
@@ -45926,8 +46212,188 @@ function _fallbackCopy(text){
       }
       return uniq;
     }
-    return { readEntries, readEntryBlob, readEntryText, recoverEntries };
+    return { readEntries, readEntryBlob, readEntryText, readEntryHead, recoverEntries };
   }
+
+  // 92.2.6 - READ THE TAGS INSIDE THE AUDIO ITSELF. A backup whose manifest did
+  // not survive the copy still holds every song with its ID3 / Vorbis / MP4 tags,
+  // which is where SideCut writes title, artist, album and cover art on every
+  // file it converts. Used only when the library file is missing.
+  function scParseEmbeddedTags(ab, fileName){
+    const out = { title: '', artist: '', album: '', genre: '', artBlob: null };
+    if(!ab || !ab.byteLength) return out;
+    let bytes;
+    try{ bytes = new Uint8Array(ab); }catch(_e){ return out; }
+    const str = (o, n) => { let s = ''; for(let i = 0; i < n && o + i < bytes.length; i++) s += String.fromCharCode(bytes[o + i]); return s; };
+    const u32le = (o) => ((bytes[o] | (bytes[o+1] << 8) | (bytes[o+2] << 16) | (bytes[o+3] << 24)) >>> 0);
+    const u32be = (o) => (((bytes[o] << 24) | (bytes[o+1] << 16) | (bytes[o+2] << 8) | bytes[o+3]) >>> 0);
+    const syncsafe = (o) => (((bytes[o] & 0x7f) << 21) | ((bytes[o+1] & 0x7f) << 14) | ((bytes[o+2] & 0x7f) << 7) | (bytes[o+3] & 0x7f));
+    const decText = (content, encoding) => {
+      try{
+        if(!content || !content.length) return '';
+        if(encoding === 1 || encoding === 2){
+          let be = encoding === 2;
+          let body = content;
+          if(encoding === 1 && content.length >= 2){
+            if(content[0] === 0xFF && content[1] === 0xFE) be = false;
+            else if(content[0] === 0xFE && content[1] === 0xFF) be = true;
+            if((content[0] === 0xFF && content[1] === 0xFE) || (content[0] === 0xFE && content[1] === 0xFF)) body = content.slice(2);
+          }
+          return new TextDecoder(be ? 'utf-16be' : 'utf-16le').decode(body).replace(/\u0000/g, ' ').trim();
+        }
+        if(encoding === 3) return new TextDecoder('utf-8').decode(content).replace(/\u0000/g, ' ').trim();
+        return new TextDecoder('iso-8859-1').decode(content).replace(/\u0000/g, ' ').trim();
+      }catch(_e){ return ''; }
+    };
+    const parseArt = (c, v22) => {
+      try{
+        const enc = c[0];
+        let mime = '', o = 1;
+        if(v22){ mime = 'image/' + String.fromCharCode(c[1], c[2], c[3]).toLowerCase().replace('jpg', 'jpeg'); o = 4; }
+        else { let m = o; while(m < c.length && c[m] !== 0) m++; mime = new TextDecoder('iso-8859-1').decode(c.subarray(o, m)); o = m + 1; }
+        o += 1;
+        if(enc === 1 || enc === 2){ while(o + 1 < c.length && !(c[o] === 0 && c[o+1] === 0)) o += 2; o += 2; }
+        else { while(o < c.length && c[o] !== 0) o++; o += 1; }
+        const img = c.subarray(o);
+        if(img.length < 100) return null;
+        let type = (mime && mime.indexOf('image/') === 0) ? mime : 'image/jpeg';
+        if(img[0] === 0x89 && img[1] === 0x50) type = 'image/png';
+        return new Blob([img], { type: type });
+      }catch(_e){ return null; }
+    };
+    const setField = (id, text) => {
+      if(!text) return;
+      if((id === 'TIT2' || id === 'TT2') && !out.title) out.title = text;
+      else if((id === 'TPE1' || id === 'TP1') && !out.artist) out.artist = text;
+      else if((id === 'TALB' || id === 'TAL') && !out.album) out.album = text;
+      else if((id === 'TCON' || id === 'TCO') && !out.genre) out.genre = text;
+    };
+    const parseId3 = (at, lim) => {
+      try{
+        if(at + 10 > bytes.length) return;
+        if(bytes[at] !== 0x49 || bytes[at+1] !== 0x44 || bytes[at+2] !== 0x33) return;
+        const ver = bytes[at + 3];
+        const tagSize = syncsafe(at + 6);
+        const end = Math.min(bytes.length, at + 10 + tagSize, lim || bytes.length);
+        const v22 = ver === 2;
+        const hdr = v22 ? 6 : 10;
+        let p = at + 10;
+        while(p + hdr <= end){
+          let id, size;
+          if(v22){ id = str(p, 3); size = (bytes[p+3] << 16) | (bytes[p+4] << 8) | bytes[p+5]; }
+          else {
+            id = str(p, 4);
+            if(!/^[A-Z0-9]{4}$/.test(id)) break;
+            size = ver >= 4 ? syncsafe(p + 4) : u32be(p + 4);
+          }
+          if(size <= 0){ p += hdr; continue; }
+          if(p + hdr + size > end) break;
+          const content = bytes.subarray(p + hdr, p + hdr + size);
+          if(id === 'APIC'){ if(!out.artBlob) out.artBlob = parseArt(content, false); }
+          else if(id === 'PIC'){ if(!out.artBlob) out.artBlob = parseArt(content, true); }
+          else if(id === 'TIT2' || id === 'TPE1' || id === 'TALB' || id === 'TCON' || id === 'TT2' || id === 'TP1' || id === 'TAL' || id === 'TCO'){
+            setField(id, decText(content.subarray(1), content[0]));
+          }
+          p += hdr + size;
+        }
+      }catch(_e){}
+    };
+    try{
+      // MP3 / any file with a leading ID3v2 tag.
+      if(bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33){
+        parseId3(0, bytes.length);
+      }
+      // WAV: SideCut writes its tags in an 'id3 ' RIFF chunk before the audio.
+      if(bytes.length > 12 && str(0, 4) === 'RIFF' && str(8, 4) === 'WAVE'){
+        let p = 12;
+        while(p + 8 <= bytes.length){
+          const cid = str(p, 4);
+          const csz = u32le(p + 4);
+          if(cid === 'id3 ' || cid === 'ID3 '){ parseId3(p + 8, Math.min(bytes.length, p + 8 + csz)); break; }
+          if(cid === 'data') break;
+          if(csz <= 0) break;
+          p += 8 + csz + (csz % 2);
+        }
+      }
+      // FLAC: VORBIS_COMMENT + PICTURE metadata blocks.
+      if(bytes.length > 8 && str(0, 4) === 'fLaC'){
+        let p = 4;
+        while(p + 4 <= bytes.length){
+          const h = bytes[p];
+          const last = h & 0x80, type = h & 0x7f;
+          const len = (bytes[p+1] << 16) | (bytes[p+2] << 8) | bytes[p+3];
+          const bs = p + 4;
+          if(bs + len > bytes.length) break;
+          if(type === 4){
+            try{
+              let q = bs;
+              const vlen = u32le(q); q += 4 + vlen;
+              const cnt = u32le(q); q += 4;
+              for(let i = 0; i < cnt && q + 4 <= bs + len; i++){
+                const clen = u32le(q); q += 4;
+                if(q + clen > bs + len) break;
+                const line = new TextDecoder('utf-8').decode(bytes.subarray(q, q + clen)); q += clen;
+                const eq = line.indexOf('=');
+                if(eq < 0) continue;
+                const k = line.slice(0, eq).toUpperCase(), v = line.slice(eq + 1).trim();
+                if(k === 'TITLE' && !out.title) out.title = v;
+                else if(k === 'ARTIST' && !out.artist) out.artist = v;
+                else if(k === 'ALBUM' && !out.album) out.album = v;
+                else if(k === 'GENRE' && !out.genre) out.genre = v;
+              }
+            }catch(_eFc){}
+          } else if(type === 6 && !out.artBlob){
+            try{
+              let q = bs + 4;
+              const mlen = u32be(q); q += 4;
+              const mime = new TextDecoder('iso-8859-1').decode(bytes.subarray(q, q + mlen)); q += mlen;
+              const dlen = u32be(q); q += 4 + dlen;
+              q += 16;
+              const plen = u32be(q); q += 4;
+              if(q + plen <= bs + len && plen > 100){
+                const img = bytes.subarray(q, q + plen);
+                out.artBlob = new Blob([img], { type: (mime && mime.indexOf('image/') === 0) ? mime : 'image/jpeg' });
+              }
+            }catch(_eFp){}
+          }
+          p = bs + len;
+          if(last) break;
+        }
+      }
+      // MP4 / M4A: the ilst box inside moov (when moov sits at the head).
+      if(bytes.length > 12 && str(4, 4) === 'ftyp'){
+        let at = -1;
+        for(let i = 4; i + 4 <= bytes.length; i++){
+          if(bytes[i] === 0x69 && bytes[i+1] === 0x6c && bytes[i+2] === 0x73 && bytes[i+3] === 0x74){ at = i; break; }
+        }
+        if(at >= 4){
+          const atomSize = u32be(at - 4);
+          const lim = (atomSize >= 8 && at - 4 + atomSize <= bytes.length) ? at - 4 + atomSize : bytes.length;
+          let p = at + 4;
+          const field = { '\u00a9nam': 'title', '\u00a9ART': 'artist', '\u00a9alb': 'album', '\u00a9gen': 'genre' };
+          while(p + 8 <= lim){
+            const sz = u32be(p), typ = str(p + 4, 4);
+            if(sz < 8 || p + sz > lim) break;
+            let d = p + 8;
+            while(d + 8 <= p + sz){
+              const dsz = u32be(d), dtyp = str(d + 4, 4);
+              if(dsz < 8) break;
+              if(dtyp === 'data' && dsz >= 16){
+                const dtype = u32be(d + 8);
+                const payload = bytes.subarray(d + 16, d + dsz);
+                if(field[typ] && !out[field[typ]]) out[field[typ]] = new TextDecoder('utf-8').decode(payload).replace(/\u0000/g, '').trim();
+                else if(typ === 'covr' && !out.artBlob && payload.length > 100) out.artBlob = new Blob([payload], { type: dtype === 14 ? 'image/png' : 'image/jpeg' });
+              }
+              d += dsz;
+            }
+            p += sz;
+          }
+        }
+      }
+    }catch(_eAll){}
+    return out;
+  }
+  window.__scParseEmbeddedTags = scParseEmbeddedTags;
 
   // ---------------- Playback (with crossfade) ----------------
   // Remember the last real playlist the user engaged with (played from or tapped).
