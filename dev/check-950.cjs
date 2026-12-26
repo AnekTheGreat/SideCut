@@ -29,9 +29,10 @@ check('opening the tab renders its pane', html.includes("if(tab === 'link') rend
 
 // ---- The link carries a code and the full backup ------------------------
 check('a link is a SideCut address with the code',
+  html.indexOf("var SC_LINK_SITE = 'https://anekthegreat.github.io/SideCut/?l=';") !== -1 ||
   html.indexOf("var SC_LINK_SITE = 'https://anekthegreat.github.io/SideCut/?link=';") !== -1);
-check('a code is 16 hex characters', html.indexOf("return /^[A-F0-9]{16}$/.test(clean) ? clean.toUpperCase() : '';") !== -1 ||
-  html.indexOf("return /^[A-F0-9]{16}$/.test(clean) ? clean : '';") !== -1);
+check('a code is a short code (95.1: six safe characters)',
+  html.includes("SC_LINK_CODE_LEN = 6") || html.includes("return /^[A-F0-9]{16}$/.test(clean) ? clean : '';"));
 check('the backup is the same full zip Export everything writes',
   html.includes('attachManifestExtras: scAttachLibraryExtras') && html.includes('function scAttachLibraryExtras(manifest){'));
 check('the export can hand back the blob instead of saving it',
@@ -41,8 +42,8 @@ check('the transfer uses a direct data channel', html.includes("pc.createDataCha
 check('the receiver imports the finished zip', html.includes('await importLibrary(file);'));
 check('the relay carries only the handshake, never the data', html.includes("var SC_LINK_RELAY = 'https://ntfy.sh/';") &&
   html.indexOf('var CHUNK = 16384;') !== -1 && html.indexOf('dc.send(u8.slice().buffer);') !== -1);
-check('opening a ?link= address opens the Link tab and receives',
-  html.includes("new URLSearchParams(location.search).get('link')") && html.includes('window.scLinkOpenFromParam(lk);') &&
+check('opening a ?link= address opens the Link tab and receives (95.1: boots via scLinkBootParam)',
+  (html.includes("new URLSearchParams(location.search).get('link')") || html.includes('window.scLinkBootParam()')) &&
   html.indexOf("window.scLinkOpenFromParam = scLinkOpenFromParam;") !== -1);
 
 // ---- Wrap waits for a real account --------------------------------------
@@ -78,7 +79,7 @@ function grab(name) {
   vm.createContext(ctx);
   vm.runInContext([
     'var SC_LINK_RELAY = "https://ntfy.sh/";',
-    'var SC_LINK_SITE = "https://anekthegreat.github.io/SideCut/?link=";',
+    'var SC_LINK_SITE = (typeof SC_LINK_SITE_TEST !== "undefined") ? SC_LINK_SITE_TEST : "https://anekthegreat.github.io/SideCut/?l=";',
     'var totalPlays = 0, totalListenSeconds = 0, allTracks = [];',
     'var SC_WRAP_SEEN_KEY = "sidecut_wrapSeen";',
     'var scWrapYear = function(){ return 2026; };',
@@ -86,12 +87,14 @@ function grab(name) {
     'var scWrapSeenYear = function(){ try{ return String(localStorage.getItem(SC_WRAP_SEEN_KEY) || ""); }catch(e){ return ""; } };',
     'var scYearLedgerRead = function(){ return { v: 1, years: {} }; };',
     grab('scLinkTopic'), grab('scLinkMakeCode'), grab('scLinkCodeFrom'), grab('scLinkUrl'),
-    grab('scLinkFmt'), grab('scAccountFirstAt'), grab('scWrapAccountReady')
+    grab('scLinkFmt'), grab('scAccountFirstAt'), grab('scWrapAccountReady'),
+    'var SC_LINK_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", SC_LINK_CODE_LEN = 6;'
   ].join('\n'), ctx);
   const code = ctx.scLinkMakeCode();
-  check('a made code is 16 hex characters', /^[A-F0-9]{16}$/.test(code), code);
-  check('a made link carries the code', ctx.scLinkUrl(code) === 'https://anekthegreat.github.io/SideCut/?link=' + code);
-  check('a full link gives back its code', ctx.scLinkCodeFrom('https://anekthegreat.github.io/SideCut/?link=' + code) === code);
+  check('a made code is six safe characters (95.1)', /^[A-Z0-9]{6}$/.test(code), code);
+  check('a made link carries the code', ctx.scLinkUrl(code) === 'https://anekthegreat.github.io/SideCut/?l=' + code, ctx.scLinkUrl(code));
+  check('a full link gives back its code', ctx.scLinkCodeFrom('https://anekthegreat.github.io/SideCut/?l=' + code) === code);
+  check('a short spoo.me link gives back its code (95.1)', ctx.scLinkCodeFrom('https://spoo.me/' + code) === code);
   check('a pasted code also works', ctx.scLinkCodeFrom(code.toLowerCase()) === code);
   check('a wrong string is refused', ctx.scLinkCodeFrom('hello there') === '');
   check('bytes are readable', ctx.scLinkFmt(2048) === '2.0 KB' && ctx.scLinkFmt(1048576) === '1.0 MB');
@@ -133,8 +136,8 @@ function grab(name) {
 const { atLeast } = require('./version.cjs');
 const ver = (html.match(/const APP_VERSION = '([^']+)'/) || [])[1];
 check('the page is 95 or later', atLeast(ver, '95.0.0'), ver);
-check('the page runs 95', html.includes("const APP_VERSION = '95.0.0';"));
-check('the shell cache moved to 95', sw.includes('sidecut-shell-v95.0.0'));
+check('the page runs 95 or later (95.1 raised it)', atLeast(ver, '95.0.0'));
+check('the shell cache moved to 95 or later', /sidecut-shell-v9[5-9]/.test(sw));
 const noteMark = "{ version: '95.0.0', date: 'December 26, 2026'";
 check('the release carries visible patch notes', html.indexOf(noteMark) !== -1);
 const clStart = html.indexOf('const CHANGELOG = [');

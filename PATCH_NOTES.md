@@ -5,6 +5,14 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 95.1.0
+
+- SideCut Link now connects to the other device and finishes the transfer instead of getting stuck. It stops waiting on its own when the other device does not answer.
+- A Link is much shorter now. The other device can use the link or the 6-character code.
+- Both the send and the receive side of the Link tab have a clear Cancel button while a transfer is open.
+- The Link tab has a cleaner layout on phones, with bigger buttons and a clearer status line.
+- This is the page, so it arrives over the air - no new APK is needed.
+
 ## 95.0.0
 
 - Settings has a new Link tab, right after Donate. Create a link on one device, open it (or paste it into the Link tab) on another device, and your songs, covers, playlists, albums, tags, listening stats and settings move across.

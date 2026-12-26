@@ -248,7 +248,8 @@ console.log('\n2. The source row comes back paused as well');
       const vPage = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
       ok('the page is on 91 or newer', atLeast(vPage, '91'), vPage);
       ok('the shell cache is on the same version', sw.includes('sidecut-shell-v' + vPage), vPage);
-      ok('the version is one or two numbers, with no third one', /^\d+(\.\d+)?$/.test(vPage), vPage);
+      // 95.1 - the tree moved to three-part release numbers at 95.0.0 (95.0.0, 95.1.0); one to three are valid.
+      ok('the version is a dotted release number', /^\d+(\.\d+){0,2}$/.test(vPage), vPage);
       ok('the notes carry the 91 entry', page.includes("version: '91.0'"));
       ok('the new entry is above 90.8', page.indexOf("version: '91.0'") < page.indexOf("version: '90.8'"));
       {
