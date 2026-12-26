@@ -5,15 +5,17 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 95.0.0
+
+- Settings has a new Link tab, right after Donate. Create a link on one device, open it (or paste it into the Link tab) on another device, and your songs, covers, playlists, albums, tags, listening stats and settings move across.
+- The link works between any two devices that are online, and your data travels straight from one device to the other.
+- If a direct link cannot connect, the same tab has one button to export a backup file and one to import it.
+- Wrap no longer opens on a brand new account. It waits until the account is a week old and has some plays, then appears as usual in December.
+- This is the page, so it arrives over the air - no new APK is needed.
+
 ## 92.2.1
 
 - Crop song has a small box under the white playhead now. Drag the box to move the playhead anywhere in the song, and it stays where you put it.
 - The two crop handles still set the start and the end, so you can move the playhead and trim the ends in any order.
 - If a preview is playing when you grab the box, it pauses for the drag and starts again from the second you dropped it at.
 - This is the page, so it arrives over the air - no new APK is needed.
-
-## 81.5
-
-- Moving around is fixed: Library opens on the first tap from Studio or Tools, and the cloud layout spaces its bubbles and its top bar so nothing sits on top of anything else.
-- Cropping is done by ear: play the song inside the crop sheet, drop the playhead anywhere in it, and set the start or the end at the second you are hearing.
-- Studio has DJ sets: name a set, add songs, reorder them or sort them by tempo, choose the blend, then play it or keep it as a playlist.

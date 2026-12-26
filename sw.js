@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sidecut-shell-v92.2.8';
+const CACHE_NAME = 'sidecut-shell-v95.0.0';
 const SHELL_FILES = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
