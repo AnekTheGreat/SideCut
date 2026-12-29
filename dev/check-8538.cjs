@@ -236,7 +236,11 @@ function pickRun(opts) {
     r.mse.made[0].readyState = 'open';
     r.mse.made[0].fire('sourceopen');
     await fireOpen(r);
-    ok('a read that stops early ends the buffer instead of hanging', r.mse.made[0].ended === true);
+    // 95.3: a read refused mid-film (the site's 1 MB cap on a sharp row) is the SIZE ending, not
+    // the film - the size is given up so the failure road can land on a copy that plays the
+    // whole video; the buffer is no longer closed as though the film had ended at the cut.
+    ok('a read refused mid-film gives the size up instead of closing the film there',
+      r.calls.failed.length === 1 && r.calls.failed[0] === true && r.mse.made[0].ended === false, JSON.stringify(r.calls.failed));
   }
   {
     const row = { h: 1080, label: '1080p', url: 'https://rr.googlevideo.com/x', mime: 'video/mp4', size: 3e6, muxed: false };

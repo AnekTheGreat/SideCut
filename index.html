@@ -6382,7 +6382,7 @@ html, body{ max-width:100%; overflow-x:hidden; }
       </div>
       <div class="sc-link-card">
         <div class="sc-link-title">Send from this device</div>
-        <div class="sc-link-sub">Create a link, then open it on the other device. Or type the code into the other device's Link tab.</div>
+        <div class="sc-link-sub">Create a link. On the other device, open Settings &rarr; Link, then paste the link or type the code.</div>
         <button class="sc-link-btn sc-link-primary" id="linkCreateBtn">Create link</button>
         <div id="linkOutWrap" style="display:none; margin-top:10px;">
           <div class="sc-link-code"><span>Code</span><b id="linkCodeShow"></b></div>
@@ -6398,7 +6398,7 @@ html, body{ max-width:100%; overflow-x:hidden; }
       </div>
       <div class="sc-link-card">
         <div class="sc-link-title">Receive on this device</div>
-        <div class="sc-link-sub">Paste the link you made on the other device, or type its 6-character code.</div>
+        <div class="sc-link-sub">Paste the link from the other device, or type its 6-character code.</div>
         <input id="linkIn" class="sc-link-input" type="text" placeholder="Paste a SideCut link or code" autocomplete="off" spellcheck="false" autocapitalize="characters">
         <button class="sc-link-btn sc-link-primary" id="linkReceiveBtn">Receive here</button>
         <button class="sc-link-btn sc-link-cancel" id="linkRecvCancelBtn" style="display:none;">Cancel</button>
@@ -12056,26 +12056,39 @@ function getApiHeaders() {
     });
   })();
 
-  // 95.1 - SIDECUT LINK (v2).
+  // 95.2 - SIDECUT LINK (v3).
   // Move everything to another SideCut on any device. A link is a short address and a
-  // 6-character code. A small public relay carries only the connection handshake; the
-  // backup - the same full .zip Export everything writes - travels straight from one
-  // device to the other over a direct WebRTC data channel.
-  var SC_LINK_RELAY = 'https://ntfy.sh/';
+  // 6-character code. The public ntfy relay refuses browser publishes now (HTTP 403,
+  // code 40399), so the handshake rides on public MQTT brokers over secure WebSocket
+  // instead. The backup - the same full .zip Export everything writes - travels straight
+  // from one device to the other over a direct WebRTC data channel, and through the
+  // same brokers when a direct connection is not possible.
+  var SC_LINK_BROKERS = [
+    'wss://broker.hivemq.com:8884/mqtt',
+    'wss://broker.emqx.io:8084/mqtt'
+  ];
   var SC_LINK_SITE = 'https://anekthegreat.github.io/SideCut/?l=';
   var SC_LINK_SHORT_API = 'https://spoo.me/api/v1/shorten';
   var SC_LINK_SHORT_SITE = 'https://spoo.me/';
   var SC_LINK_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var SC_LINK_CODE_LEN = 6;
   var SC_LINK_TIMEOUT_MS = 90000;
-  var scLink = { gen: 0, role: null, code: '', topic: '', pc: null, dc: null, stopPoll: null, timer: null,
-    canceled: false, finished: false, importing: false, connected: false,
-    sent: 0, total: 0, got: [], gotSize: 0, expect: 0, name: '' };
+  var SC_LINK_DIRECT_MS = 9000;
+  var SC_LINK_REPUBLISH_MS = 2500;
+  var SC_LINK_CHUNK = 65536;
+  var SC_LINK_SIG_CHUNK = 900;
+  var SC_LINK_ACK_WAIT_MS = 2500;
+  var SC_LINK_ACK_TRIES = 6;
+  var scLink = { gen: 0, role: null, code: '', canceled: false, finished: false, importing: false, connected: false,
+    answered: false, mode: '', relayStarted: false,
+    sent: 0, total: 0, got: [], gotSize: 0, expect: 0, name: '',
+    pc: null, dc: null, brokers: [], timer: null, directTimer: null, repubTimer: null,
+    stopPoll: null, sigPending: null, relayChunks: null, relayGot: 0, relayTotal: 0 };
 
   function scLinkIs(gen){ return scLink.gen === gen && !scLink.canceled; }
   function scLinkErr(e){ return (e && e.message) ? e.message : String(e || 'Unknown error'); }
   function scLinkSleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-  function scLinkTopic(code){ return 'sidecut-link-' + String(code || '').toLowerCase(); }
+  function scLinkTopic(code, dir){ return 'sidecut-link/' + String(code || '').toLowerCase() + '/' + dir; }
   function scLinkMakeCode(){
     var bytes = new Uint8Array(SC_LINK_CODE_LEN), out = '';
     try{ (window.crypto || window.msCrypto).getRandomValues(bytes); }
@@ -12143,81 +12156,231 @@ function getApiHeaders() {
     }catch(e){ return ''; }
   }
 
-  // A signal is split into short messages so a long session description fits the
-  // relay's message size. 1000 characters keeps the escaped body well under 4 KB.
-  function scLinkPublish(topic, obj){
-    var raw = JSON.stringify(obj);
-    var parts = [], chunk = 1000;
-    for(var i = 0; i < raw.length; i += chunk) parts.push(raw.slice(i, i + chunk));
-    return (async function(){
-      for(var k = 0; k < parts.length; k++){
-        try{
-          var resp = await fetch(SC_LINK_RELAY + topic, {
-            method: 'POST', headers: { 'Content-Type': 'text/plain' },
-            body: JSON.stringify({ sl: 1, g: String(obj.g || ''), n: parts.length, i: k, d: parts[k] })
-          });
-          if(!resp || !resp.ok) return false;
-        }catch(e){ return false; }
-      }
-      return true;
-    })();
+  // ---- The relay bus: a very small MQTT 3.1.1 client over secure WebSocket. -------
+  // Only what the Link needs: CONNECT, SUBSCRIBE (QoS 0), PUBLISH (QoS 0), PING.
+  function scLinkBytes(parts){
+    var n = 0, i;
+    for(i = 0; i < parts.length; i++) n += parts[i].length;
+    var out = new Uint8Array(n), off = 0;
+    for(i = 0; i < parts.length; i++){ out.set(parts[i], off); off += parts[i].length; }
+    return out;
   }
-  // Polls only for messages newer than the last one seen, and returns a stop function
-  // that clears its timer. Nothing keeps polling after the handshake is done.
-  function scLinkListen(topic, onObj){
-    var seenIds = {}, groups = {}, stopped = false, since = 'all', inFlight = false, timer = 0;
-    function stop(){ stopped = true; try{ clearTimeout(timer); }catch(e){} }
-    async function tick(){
-      if(stopped || inFlight) return;
-      inFlight = true;
-      try{
-        var r = await fetch(SC_LINK_RELAY + topic + '/json?poll=1&since=' + encodeURIComponent(since), { cache: 'no-store' });
-        if(r && r.ok){
-          var txt = await r.text();
-          var lines = txt.split('\n');
-          for(var i = 0; i < lines.length; i++){
-            var line = lines[i].trim();
-            if(!line) continue;
-            var ev = null;
-            try{ ev = JSON.parse(line); }catch(e){ continue; }
-            if(!ev || !ev.id) continue;
-            var id = String(ev.id);
-            since = id;
-            if(seenIds[id]) continue;
-            seenIds[id] = 1;
-            if(!ev.message) continue;
-            var wrap = null;
-            try{ wrap = JSON.parse(ev.message); }catch(e2){ continue; }
-            if(!wrap || wrap.sl !== 1 || !wrap.g) continue;
-            var grp = groups[wrap.g];
-            if(!grp) grp = groups[wrap.g] = { n: Number(wrap.n) || 1, got: [], count: 0, fired: false };
-            if(grp.fired || grp.got[wrap.i] !== undefined) continue;
-            grp.got[wrap.i] = String(wrap.d == null ? '' : wrap.d);
-            grp.count++;
-            if(grp.count >= grp.n && !grp.fired){
-              grp.fired = true;
-              try{ onObj(JSON.parse(grp.got.join('')), id); }catch(e3){}
-            }
-          }
-        }
-      }catch(e4){}
-      inFlight = false;
-      if(!stopped) timer = setTimeout(tick, 1200);
+  function scLinkEncLen(n){
+    var o = [];
+    do{ var d = n % 128; n = Math.floor(n / 128); if(n > 0) d |= 128; o.push(d); } while(n > 0);
+    return o;
+  }
+  function scLinkUtf8(s){
+    s = String(s == null ? '' : s);
+    try{ return new TextEncoder().encode(s); }
+    catch(e){
+      var b = unescape(encodeURIComponent(s)), o = new Uint8Array(b.length);
+      for(var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i);
+      return o;
     }
-    tick();
-    return stop;
   }
+  function scLinkDecode(u8){
+    try{ return new TextDecoder().decode(u8); }
+    catch(e){
+      var s = '';
+      for(var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+      try{ return decodeURIComponent(escape(s)); }catch(_e){ return s; }
+    }
+  }
+  function scLinkEncStr(s){
+    var b = scLinkUtf8(s);
+    return scLinkBytes([new Uint8Array([b.length >> 8, b.length & 255]), b]);
+  }
+  function scLinkMqttPacket(type, parts){
+    var body = scLinkBytes(parts);
+    return scLinkBytes([new Uint8Array([type].concat(scLinkEncLen(body.length))), body]);
+  }
+  function scLinkMqttOpen(url, onReady, onLost){
+    var ws = null, alive = false, closed = false, lostOnce = false, buf = new Uint8Array(0), handlers = {}, queue = [], ping = null;
+    var client = {
+      url: url,
+      isOpen: function(){ return alive && !!ws && ws.readyState === 1; },
+      publish: function(topic, payload){
+        if(!ws || ws.readyState !== 1) return false;
+        var body = (typeof payload === 'string') ? scLinkUtf8(payload) : payload;
+        try{ ws.send(scLinkMqttPacket(0x30, [scLinkEncStr(topic), body])); return true; }catch(e){ return false; }
+      },
+      subscribe: function(topic, fn){
+        handlers[topic] = fn;
+        if(alive && ws && ws.readyState === 1){
+          try{ ws.send(scLinkMqttPacket(0x82, [new Uint8Array([0, 1]), scLinkEncStr(topic), new Uint8Array([0])])); }catch(e){}
+        } else queue.push(topic);
+      },
+      close: function(){
+        closed = true; alive = false;
+        if(ping){ try{ clearInterval(ping); }catch(e){} ping = null; }
+        try{ if(ws) ws.close(); }catch(e){}
+      }
+    };
+    function lost(){
+      alive = false;
+      if(closed || lostOnce) return;
+      lostOnce = true;
+      try{ if(ws) ws.close(); }catch(e){}
+      if(onLost) onLost();
+    }
+    function feed(chunk){
+      if(!chunk || !chunk.length) return;
+      buf = scLinkBytes([buf, chunk]);
+      for(;;){
+        if(buf.length < 2) return;
+        var type = buf[0], mult = 1, len = 0, i = 1, digit = 0;
+        for(;;){
+          if(i >= buf.length) return;
+          digit = buf[i++];
+          len += (digit & 127) * mult;
+          mult *= 128;
+          if(!(digit & 128)) break;
+        }
+        if(buf.length < i + len) return;
+        var body = buf.slice(i, i + len);
+        buf = buf.slice(i + len);
+        handle(type, body);
+      }
+    }
+    function handle(type, body){
+      var kind = type & 0xf0;
+      if(type === 0x20){
+        if(body.length > 1 && body[1] !== 0){ lost(); return; }
+        alive = true;
+        var q = queue; queue = [];
+        for(var qi = 0; qi < q.length; qi++){
+          try{ ws.send(scLinkMqttPacket(0x82, [new Uint8Array([0, 1]), scLinkEncStr(q[qi]), new Uint8Array([0])])); }catch(e){}
+        }
+        if(ping){ try{ clearInterval(ping); }catch(e){} }
+        ping = setInterval(function(){ if(ws && ws.readyState === 1){ try{ ws.send(new Uint8Array([0xC0, 0])); }catch(e){} } }, 25000);
+        if(onReady) onReady();
+      } else if(kind === 0x30){
+        if(body.length < 2) return;
+        var tl = (body[0] << 8) | body[1];
+        var topic = scLinkDecode(body.slice(2, 2 + tl));
+        var payload = body.slice(2 + tl);
+        var fn = handlers[topic];
+        if(fn){ try{ fn(payload, topic); }catch(e){} }
+      }
+    }
+    try{
+      ws = new WebSocket(url, 'mqtt');
+      ws.binaryType = 'arraybuffer';
+      ws.onopen = function(){
+        var cid = 'sidecut-' + Math.random().toString(36).slice(2, 12);
+        try{ ws.send(scLinkMqttPacket(0x10, [new Uint8Array([0, 4, 77, 81, 84, 84, 4, 2, 0, 45]), scLinkEncStr(cid)])); }catch(e){}
+      };
+      ws.onmessage = function(ev){
+        if(closed) return;
+        var data = ev.data;
+        if(data && typeof data === 'object' && typeof data.arrayBuffer === 'function'){
+          data.arrayBuffer().then(function(ab){ if(!closed) feed(new Uint8Array(ab)); }, function(){});
+          return;
+        }
+        try{ feed(new Uint8Array(data)); }catch(e){}
+      };
+      ws.onerror = function(){ lost(); };
+      ws.onclose = function(){
+        alive = false;
+        if(ping){ try{ clearInterval(ping); }catch(e){} ping = null; }
+        lost();
+      };
+    }catch(e){ lost(); }
+    return client;
+  }
+  function scLinkBrokersClose(){
+    var list = scLink.brokers || [];
+    for(var i = 0; i < list.length; i++){
+      try{ if(list[i] && list[i].client) list[i].client.close(); }catch(e){}
+    }
+    scLink.brokers = [];
+  }
+  function scLinkBusOpen(gen, onBrokerReady){
+    scLinkBrokersClose();
+    var list = [];
+    scLink.brokers = list;
+    if(typeof WebSocket === 'undefined') return;
+    for(var i = 0; i < SC_LINK_BROKERS.length; i++){
+      (function(url){
+        var b = { url: url, ready: false, dead: false, client: null };
+        list.push(b);
+        b.client = scLinkMqttOpen(url, function(){
+          if(!scLinkIs(gen)){ b.client.close(); return; }
+          b.ready = true;
+          if(onBrokerReady) onBrokerReady(b);
+        }, function(){
+          b.ready = false; b.dead = true;
+          if(!scLinkIs(gen)) return;
+          var allDead = true;
+          for(var j = 0; j < list.length; j++){ if(!list[j].dead) allDead = false; }
+          if(allDead) scLinkFail(scLink.role === 'host' ? 'send' : 'recv', 'Could not reach the link relay. Check your connection and try again.');
+        });
+      })(SC_LINK_BROKERS[i]);
+    }
+  }
+  // A signal is split into short JSON messages; the same group id is reused when a
+  // message is sent again, so a late reader ignores a copy it has already seen.
+  function scLinkSignalSend(b, dir, obj, group){
+    if(!b || !b.ready || !b.client || !b.client.isOpen()) return false;
+    var raw = JSON.stringify(obj);
+    var n = Math.max(1, Math.ceil(raw.length / SC_LINK_SIG_CHUNK));
+    var topic = scLinkTopic(scLink.code, dir);
+    for(var i = 0; i < n; i++){
+      var part = raw.slice(i * SC_LINK_SIG_CHUNK, (i + 1) * SC_LINK_SIG_CHUNK);
+      var ok = b.client.publish(topic, JSON.stringify({ sl: 2, g: group, n: n, i: i, d: part }));
+      if(!ok) return false;
+    }
+    return true;
+  }
+  function scLinkSignalPublish(dir, obj, group){
+    var any = false, list = scLink.brokers || [];
+    for(var i = 0; i < list.length; i++){ if(scLinkSignalSend(list[i], dir, obj, group)) any = true; }
+    return any;
+  }
+  function scLinkSignalListen(dir, onObj){
+    var groups = {}, closed = false, topic = scLinkTopic(scLink.code, dir);
+    function onPayload(payload){
+      if(closed) return;
+      var wrap = null;
+      try{ wrap = JSON.parse(scLinkDecode(payload)); }catch(e){ return; }
+      if(!wrap || wrap.sl !== 2 || !wrap.g) return;
+      var grp = groups[wrap.g];
+      if(!grp) grp = groups[wrap.g] = { n: Math.max(1, Number(wrap.n) || 1), got: [], count: 0, fired: false };
+      if(grp.fired || grp.got[wrap.i] !== undefined) return;
+      grp.got[wrap.i] = String(wrap.d == null ? '' : wrap.d);
+      grp.count++;
+      if(grp.count >= grp.n && !grp.fired){
+        grp.fired = true;
+        var msg = null;
+        try{ msg = JSON.parse(grp.got.join('')); }catch(e2){ return; }
+        try{ onObj(msg); }catch(e3){}
+      }
+    }
+    var list = scLink.brokers || [];
+    for(var i = 0; i < list.length; i++){
+      try{ if(list[i] && list[i].client) list[i].client.subscribe(topic, onPayload); }catch(e){}
+    }
+    return function(){ closed = true; };
+  }
+
   function scLinkWaitIce(pc){
     return new Promise(function(resolve){
       if(!pc || pc.iceGatheringState === 'complete'){ resolve(); return; }
       var done = false;
       function fin(){ if(done) return; done = true; resolve(); }
       try{ pc.addEventListener('icegatheringstatechange', function(){ if(pc.iceGatheringState === 'complete') fin(); }); }catch(e){}
-      setTimeout(fin, 3500);
+      try{ pc.addEventListener('icecandidate', function(ev){ if(ev && !ev.candidate) fin(); }); }catch(e){}
+      setTimeout(fin, 5000);
     });
   }
   function scLinkPc(){
-    var cfg = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }] };
+    var cfg = { iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:global.stun.twilio.com:3478' }
+    ] };
     return new RTCPeerConnection(cfg);
   }
 
@@ -12239,6 +12402,12 @@ function getApiHeaders() {
   function scLinkClearTimer(){
     if(scLink.timer){ try{ clearTimeout(scLink.timer); }catch(e){} scLink.timer = null; }
   }
+  function scLinkStopRepublish(){
+    if(scLink.repubTimer){ try{ clearInterval(scLink.repubTimer); }catch(e){} scLink.repubTimer = null; }
+  }
+  function scLinkClearDirect(){
+    if(scLink.directTimer){ try{ clearTimeout(scLink.directTimer); }catch(e){} scLink.directTimer = null; }
+  }
   function scLinkArmTimer(which, gen, text){
     scLinkClearTimer();
     scLink.timer = setTimeout(function(){
@@ -12249,9 +12418,10 @@ function getApiHeaders() {
   function scLinkReset(silent){
     scLink.gen++;
     scLink.canceled = true;
-    scLinkClearTimer();
+    scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
     try{ if(scLink.stopPoll) scLink.stopPoll(); }catch(e){}
     scLink.stopPoll = null;
+    scLinkBrokersClose();
     try{
       if(scLink.dc){ scLink.dc.onopen = null; scLink.dc.onmessage = null; scLink.dc.onclose = null; scLink.dc.onerror = null; scLink.dc.close(); }
     }catch(e){}
@@ -12259,9 +12429,12 @@ function getApiHeaders() {
       if(scLink.pc){ scLink.pc.onconnectionstatechange = null; scLink.pc.ondatachannel = null; scLink.pc.close(); }
     }catch(e){}
     scLink.pc = null; scLink.dc = null;
-    scLink.role = null; scLink.code = ''; scLink.topic = '';
+    scLink.role = null; scLink.code = '';
     scLink.finished = false; scLink.importing = false; scLink.connected = false;
+    scLink.answered = false; scLink.mode = ''; scLink.relayStarted = false;
     scLink.got = []; scLink.gotSize = 0; scLink.expect = 0; scLink.sent = 0; scLink.total = 0;
+    scLink.relayChunks = null; scLink.relayGot = 0; scLink.relayTotal = 0;
+    scLink.sigPending = null; scLink.name = '';
     scLinkSetActive('send', false);
     scLinkSetActive('recv', false);
     if(!silent){
@@ -12275,19 +12448,53 @@ function getApiHeaders() {
     scLinkSetStatus(which, text || 'Something went wrong. Try again.');
   }
   function scLinkCancel(which){
+    var code = scLink.code, role = scLink.role;
+    if(code && role){
+      var dir = role === 'host' ? 'h2j' : 'j2h';
+      var from = role === 'host' ? 'host' : 'join';
+      try{ scLinkSignalPublish(dir, { from: from, to: code, t: 'cancel' }, 'cancel-' + code + '-' + Date.now()); }catch(e){}
+      scLink.canceled = true;
+      scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
+      scLinkSetStatus(which, 'Canceling…');
+      setTimeout(function(){
+        scLinkReset(false);
+        scLinkSetStatus(which === 'send' ? 'send' : 'recv', 'Link canceled.');
+      }, 250);
+      return;
+    }
     scLinkReset(false);
     scLinkSetStatus(which === 'send' ? 'send' : 'recv', 'Link canceled.');
   }
 
+  // The direct data channel could not be opened (or dropped). The host moves the whole
+  // backup over the relay instead; the receiver waits for it on the data topic.
+  function scLinkOnDirectUnavailable(which){
+    if(scLink.role === 'host'){
+      if(scLink.relayStarted || scLink.finished) return;
+      if(!scLink.answered){ scLinkFail('send', 'The link closed before the transfer finished.'); return; }
+      scLink.relayStarted = true;
+      scLink.mode = 'relay';
+      scLink.connected = false;
+      scLinkClearTimer(); scLinkClearDirect(); scLinkStopRepublish();
+      try{ if(scLink.dc){ scLink.dc.onopen = null; scLink.dc.onmessage = null; scLink.dc.onclose = null; scLink.dc.onerror = null; scLink.dc.close(); } }catch(e){}
+      try{ if(scLink.pc){ scLink.pc.onconnectionstatechange = null; scLink.pc.ondatachannel = null; scLink.pc.close(); } }catch(e){}
+      scLink.dc = null; scLink.pc = null;
+      scLinkRelaySend(scLink.gen);
+    } else {
+      if(scLink.mode === 'relay' || scLink.finished || scLink.importing) return;
+      scLinkSetStatus('recv', 'Direct link blocked — waiting for the relay…');
+    }
+  }
+
   async function scLinkCreate(){
     scLinkReset(false);
-    if(typeof RTCPeerConnection === 'undefined'){
-      scLinkSetStatus('send', 'This device cannot open a direct link. Use a backup file below.');
+    if(typeof RTCPeerConnection === 'undefined' || typeof WebSocket === 'undefined'){
+      scLinkSetStatus('send', 'This device cannot open a link. Use a backup file below.');
       return;
     }
     var code = scLinkMakeCode();
     var gen = scLink.gen;
-    scLink.role = 'host'; scLink.code = code; scLink.topic = scLinkTopic(code); scLink.canceled = false;
+    scLink.role = 'host'; scLink.code = code; scLink.canceled = false;
     var url = scLinkUrl(code);
     var out = $('linkOut'); if(out) out.value = url;
     var codeShow = $('linkCodeShow'); if(codeShow) codeShow.textContent = code;
@@ -12301,46 +12508,157 @@ function getApiHeaders() {
       scLink.dc = dc; dc.binaryType = 'arraybuffer';
       dc.onopen = function(){
         if(!scLinkIs(gen)) return;
-        scLink.connected = true; scLinkClearTimer();
+        scLink.connected = true; scLink.mode = 'direct';
+        scLinkClearTimer(); scLinkClearDirect(); scLinkStopRepublish();
+        scLinkSetStatus('send', 'Connected — packing your library…');
         scLinkSendAll(dc, gen);
       };
       dc.onclose = function(){
-        if(scLinkIs(gen) && !scLink.finished) scLinkFail('send', 'The link closed before the transfer finished.');
+        if(!scLinkIs(gen) || scLink.finished) return;
+        scLinkOnDirectUnavailable('send');
       };
       dc.onerror = function(){
-        if(scLinkIs(gen) && !scLink.finished) scLinkFail('send', 'The link had a problem. Try again or use a backup file below.');
+        if(!scLinkIs(gen) || scLink.finished) return;
+        scLinkOnDirectUnavailable('send');
       };
       pc.onconnectionstatechange = function(){
         if(!scLinkIs(gen) || scLink.finished) return;
-        if(pc.connectionState === 'failed') scLinkFail('send', 'Could not connect directly. Use a backup file below.');
+        if(pc.connectionState === 'failed' && scLink.answered) scLinkOnDirectUnavailable('send');
       };
       var offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       if(!scLinkIs(gen)) return;
       await scLinkWaitIce(pc);
       if(!scLinkIs(gen)) return;
-      var pub = await scLinkPublish(scLink.topic, { g: 'h-offer-' + code, from: 'host', to: code, t: 'offer', sdp: pc.localDescription.sdp });
-      if(!scLinkIs(gen)) return;
-      if(!pub){ scLinkFail('send', 'The relay could not be reached. Check your connection and try again.'); return; }
-      scLink.stopPoll = scLinkListen(scLink.topic, async function(msg){
-        if(!scLinkIs(gen)) return;
-        if(!msg || msg.from !== 'join' || msg.to !== code) return;
-        if(msg.t !== 'answer' || !msg.sdp || !scLink.pc || scLink.pc.currentRemoteDescription) return;
+      var offerObj = { from: 'host', to: code, t: 'offer', sdp: pc.localDescription.sdp };
+      scLink.sigPending = { dir: 'h2j', obj: offerObj, group: 'offer-' + code };
+      scLinkBusOpen(gen, function(b){ if(scLinkIs(gen) && !scLink.answered) scLinkSignalPublish('h2j', offerObj, 'offer-' + code); });
+      scLink.stopPoll = scLinkSignalListen('j2h', async function(msg){
+        if(!scLinkIs(gen) || !msg || msg.to !== code || msg.from !== 'join') return;
+        if(msg.t === 'cancel'){ scLinkFail('send', 'The other device canceled the link.'); return; }
+        if(msg.t !== 'answer' || !msg.sdp || scLink.answered) return;
+        if(!scLink.pc || scLink.pc.currentRemoteDescription) return;
+        scLink.answered = true;
         try{
           await scLink.pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
           if(!scLinkIs(gen)) return;
-          if(scLink.stopPoll){ scLink.stopPoll(); scLink.stopPoll = null; }
-          scLinkSetStatus('send', 'Connected — packing your library…');
+          scLinkStopRepublish();
+          scLinkClearTimer();
+          scLinkArmTimer('send', gen, 'The other device did not finish connecting. Try again.');
+          scLinkSetStatus('send', 'Other device found — connecting…');
+          scLink.directTimer = setTimeout(function(){
+            if(!scLinkIs(gen) || scLink.connected || scLink.finished) return;
+            scLinkOnDirectUnavailable('send');
+          }, SC_LINK_DIRECT_MS);
         }catch(e){
           if(scLinkIs(gen)) scLinkFail('send', 'Could not connect: ' + scLinkErr(e));
         }
       });
+      scLink.repubTimer = setInterval(function(){
+        if(!scLinkIs(gen) || scLink.answered || !scLink.sigPending) return;
+        scLinkSignalPublish(scLink.sigPending.dir, scLink.sigPending.obj, scLink.sigPending.group);
+      }, SC_LINK_REPUBLISH_MS);
       scLinkShorten(code).then(function(shortUrl){
         if(!scLinkIs(gen) || !shortUrl) return;
         var o = $('linkOut'); if(o) o.value = shortUrl;
       });
     }catch(e){
       if(scLinkIs(gen)) scLinkFail('send', 'Could not create a link: ' + scLinkErr(e));
+    }
+  }
+
+  // The whole backup over the relay: one 64 KB chunk at a time, each one acknowledged
+  // by the receiver before the next is sent. The chunk goes on whichever broker is up.
+  async function scLinkRelaySend(gen){
+    if(!scLinkIs(gen) || scLink.finished) return;
+    var dataTopic = scLinkTopic(scLink.code, 'data');
+    var ackTopic = scLinkTopic(scLink.code, 'ack');
+    var waiters = {};
+    var blob;
+    try{ blob = await scBuildLinkBackupBlob(); }
+    catch(e){ if(scLinkIs(gen)) scLinkFail('send', 'Could not pack your library: ' + scLinkErr(e)); return; }
+    if(!scLinkIs(gen)) return;
+    try{
+      var total = blob.size;
+      if(!total) throw new Error('Your library is empty.');
+      scLink.total = total; scLink.sent = 0;
+      scLinkSetStatus('send', 'Direct link blocked — sending over the relay…');
+      var list = scLink.brokers || [];
+      for(var i = 0; i < list.length; i++){
+        (function(b){
+          if(!b.client) return;
+          try{
+            b.client.subscribe(ackTopic, function(payload){
+              if(!scLinkIs(gen) || scLink.finished) return;
+              var idx = parseInt(scLinkDecode(payload), 10);
+              if(isNaN(idx)) return;
+              if(waiters[idx]){ var w = waiters[idx]; delete waiters[idx]; w(true); }
+            });
+          }catch(e){}
+        })(list[i]);
+      }
+      function pickPrimary(){
+        var l = scLink.brokers || [];
+        for(var k = 0; k < l.length; k++){
+          if(l[k] && l[k].ready && l[k].client && l[k].client.isOpen()) return l[k];
+        }
+        return null;
+      }
+      function publishOn(b, topic, payload){
+        return !!(b && b.ready && b.client && b.client.isOpen() && b.client.publish(topic, payload));
+      }
+      var primary = pickPrimary();
+      if(!primary) throw new Error('The link relay is not connected.');
+      publishOn(primary, dataTopic, JSON.stringify({ from: 'host', to: scLink.code, t: 'rbegin', size: total, name: 'sidecut-library.zip' }));
+      var totalChunks = Math.ceil(total / SC_LINK_CHUNK);
+      for(var idx = 0; idx < totalChunks; idx++){
+        if(!scLinkIs(gen)) return;
+        var from = idx * SC_LINK_CHUNK;
+        var chunk = new Uint8Array(await blob.slice(from, Math.min(total, from + SC_LINK_CHUNK)).arrayBuffer());
+        var msgBuf = new Uint8Array(5 + chunk.length);
+        msgBuf[0] = 1;
+        msgBuf[1] = (idx >>> 24) & 255; msgBuf[2] = (idx >>> 16) & 255; msgBuf[3] = (idx >>> 8) & 255; msgBuf[4] = idx & 255;
+        msgBuf.set(chunk, 5);
+        var acked = false, tries = 0;
+        while(!acked && tries < SC_LINK_ACK_TRIES){
+          if(!scLinkIs(gen)) return;
+          primary = (primary && primary.ready && primary.client && primary.client.isOpen()) ? primary : pickPrimary();
+          if(!primary) throw new Error('The link relay is not connected.');
+          var waitForAck = new Promise(function(resolve){ waiters[idx] = resolve; });
+          var sentOk = publishOn(primary, dataTopic, msgBuf);
+          if(sentOk){
+            acked = await Promise.race([
+              waitForAck,
+              scLinkSleep(SC_LINK_ACK_WAIT_MS).then(function(){ return false; })
+            ]);
+          }
+          if(!acked){ delete waiters[idx]; tries++; }
+        }
+        if(!acked) throw new Error('The other device stopped taking data.');
+        scLink.sent = Math.min(total, from + chunk.length);
+        scLinkSetBar('send', scLink.total ? scLink.sent / scLink.total : 0);
+        if(Date.now() - (scLink._tick || 0) > 400){
+          scLink._tick = Date.now();
+          scLinkSetStatus('send', 'Sending over the relay… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total));
+        }
+      }
+      if(!scLinkIs(gen)) return;
+      scLink.finished = true;
+      scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
+      scLinkSetBar('send', 1);
+      scLinkSetStatus('send', 'Sent ' + scLinkFmt(scLink.total) + '. The other device is importing it now.');
+      toast('Sent your library — the other device is importing it now.', 5000);
+      scLinkSetActive('send', false);
+      scLink.role = null;
+      var doneGen = gen;
+      setTimeout(function(){
+        if(scLink.gen !== doneGen) return;
+        scLinkBrokersClose();
+      }, 2500);
+    }catch(e){
+      if(!scLinkIs(gen)) return;
+      try{ scLinkSignalPublish('h2j', { from: 'host', to: scLink.code, t: 'fail', reason: scLinkErr(e) }, 'fail-' + scLink.code + '-' + Date.now()); }catch(_eF){}
+      scLinkFail('send', 'Could not send: ' + scLinkErr(e));
     }
   }
 
@@ -12363,9 +12681,14 @@ function getApiHeaders() {
   async function scLinkSendAll(dc, gen){
     if(!scLinkIs(gen)) return;
     scLinkSetStatus('send', 'Connected — packing your library…');
+    var blob;
+    try{ blob = await scBuildLinkBackupBlob(); }
+    catch(e){
+      if(scLinkIs(gen)) scLinkFail('send', 'Could not pack your library: ' + scLinkErr(e));
+      return;
+    }
+    if(!scLinkIs(gen)) return;
     try{
-      var blob = await scBuildLinkBackupBlob();
-      if(!scLinkIs(gen)) return;
       if(dc.readyState !== 'open') throw new Error('The link closed.');
       scLink.total = blob.size; scLink.sent = 0;
       dc.send(JSON.stringify({ t: 'begin', size: blob.size, name: 'sidecut-library.zip' }));
@@ -12395,21 +12718,18 @@ function getApiHeaders() {
           }
         }
       } else {
-        var ab = await blob.arrayBuffer();
-        var u8 = new Uint8Array(ab);
-        for(var off = 0; off < u8.length; off += CHUNK){
+        for(var off = 0; off < blob.size; off += CHUNK){
           if(!scLinkIs(gen)) return;
-          var part = u8.subarray(off, Math.min(u8.length, off + CHUNK));
-          await scLinkSendPiece(dc, part, gen);
-          scLink.sent += part.byteLength;
+          var buf = new Uint8Array(await blob.slice(off, Math.min(blob.size, off + CHUNK)).arrayBuffer());
+          await scLinkSendPiece(dc, buf, gen);
+          scLink.sent += buf.byteLength;
           tickProgress();
         }
       }
       if(!scLinkIs(gen)) return;
       dc.send(JSON.stringify({ t: 'done' }));
       scLink.finished = true;
-      scLinkClearTimer();
-      if(scLink.stopPoll){ try{ scLink.stopPoll(); }catch(e){} scLink.stopPoll = null; }
+      scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
       scLinkSetBar('send', 1);
       scLinkSetStatus('send', 'Sent ' + scLinkFmt(scLink.total) + '. The other device is importing it now.');
       toast('Sent your library — the other device is importing it now.', 5000);
@@ -12421,9 +12741,10 @@ function getApiHeaders() {
         try{ if(scLink.dc) scLink.dc.close(); }catch(e){}
         try{ if(scLink.pc) scLink.pc.close(); }catch(e){}
         scLink.dc = null; scLink.pc = null;
+        scLinkBrokersClose();
       }, 2500);
     }catch(e){
-      if(scLinkIs(gen)) scLinkFail('send', 'Could not send: ' + scLinkErr(e));
+      if(scLinkIs(gen) && !scLink.finished) scLinkOnDirectUnavailable('send');
     }
   }
 
@@ -12450,7 +12771,7 @@ function getApiHeaders() {
     }
     if(!ab) return;
     if(scLink.finished || scLink.importing) return;
-    scLink.got.push(ab);
+    scLink.got.push(new Uint8Array(ab));
     scLink.gotSize += ab.byteLength;
     scLinkSetBar('recv', scLink.expect ? scLink.gotSize / scLink.expect : 0);
     if(Date.now() - (scLink._rTick || 0) > 300){
@@ -12469,14 +12790,15 @@ function getApiHeaders() {
       if(expect && size !== expect){
         throw new Error('The transfer was incomplete (' + scLinkFmt(size) + ' of ' + scLinkFmt(expect) + ').');
       }
-      if(scLink.stopPoll){ try{ scLink.stopPoll(); }catch(e){} scLink.stopPoll = null; }
-      scLinkClearTimer();
+      try{ if(scLink.stopPoll) scLink.stopPoll(); }catch(e){}
+      scLink.stopPoll = null;
+      scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
       scLinkSetBar('recv', 1);
       scLinkSetStatus('recv', 'Applying your data…');
       var blob = new Blob(scLink.got, { type: 'application/zip' });
       var file = blob;
       try{ if(typeof File === 'function') file = new File([blob], name || 'sidecut-library.zip', { type: 'application/zip' }); }catch(e){}
-      scLink.got = []; scLink.gotSize = 0;
+      scLink.got = []; scLink.gotSize = 0; scLink.relayChunks = null;
       await importLibrary(file);
       if(scLink.gen !== gen) return;
       scLink.finished = true;
@@ -12489,11 +12811,78 @@ function getApiHeaders() {
         try{ if(scLink.dc) scLink.dc.close(); }catch(e){}
         try{ if(scLink.pc) scLink.pc.close(); }catch(e){}
         scLink.dc = null; scLink.pc = null;
+        scLinkBrokersClose();
       }, 1500);
     }catch(e){
       if(scLink.gen === gen) scLinkFail('recv', 'Could not receive: ' + scLinkErr(e));
     }finally{
       scLink.importing = false;
+    }
+  }
+
+  // The receiver's side of the relay: text JSON {t:'rbegin'} starts a run, then each
+  // binary chunk has five header bytes and its index. Every chunk is acknowledged on
+  // the broker it arrived on; the run ends when every byte is in.
+  function scLinkRelayReceiveStart(gen){
+    var dataTopic = scLinkTopic(scLink.code, 'data');
+    var ackTopic = scLinkTopic(scLink.code, 'ack');
+    var list = scLink.brokers || [];
+    for(var i = 0; i < list.length; i++){
+      (function(b){
+        if(!b.client) return;
+        try{
+          b.client.subscribe(dataTopic, function(payload){
+            if(!scLinkIs(gen) || scLink.finished || scLink.importing) return;
+            if(!payload || !payload.length) return;
+            var first = payload[0];
+            if(first === 123){
+              var msg = null;
+              try{ msg = JSON.parse(scLinkDecode(payload)); }catch(e){ return; }
+              if(!msg || msg.t !== 'rbegin') return;
+              if(scLink.mode === 'relay') return;
+              scLink.mode = 'relay';
+              scLinkClearTimer(); scLinkStopRepublish();
+              try{ if(scLink.pc){ scLink.pc.onconnectionstatechange = null; scLink.pc.ondatachannel = null; scLink.pc.close(); } }catch(e){}
+              try{ if(scLink.dc){ scLink.dc.onopen = null; scLink.dc.onmessage = null; scLink.dc.onclose = null; scLink.dc.onerror = null; scLink.dc.close(); } }catch(e){}
+              scLink.pc = null; scLink.dc = null; scLink.connected = false;
+              scLink.expect = Number(msg.size) || 0;
+              if(!scLink.expect || scLink.expect > 2147483648) return;
+              scLink.name = msg.name || 'sidecut-library.zip';
+              scLink.relayChunks = [];
+              scLink.relayGot = 0;
+              scLink.relayTotal = Math.ceil(scLink.expect / SC_LINK_CHUNK);
+              scLinkSetStatus('recv', 'Direct link blocked — receiving over the relay…');
+              scLinkSetBar('recv', 0);
+              return;
+            }
+            if(first !== 1 || payload.length < 5) return;
+            if(!scLink.relayChunks) return;
+            var idx = ((payload[1] << 24) >>> 0) + (payload[2] << 16) + (payload[3] << 8) + payload[4];
+            var fresh = false;
+            if(!scLink.relayChunks[idx]){
+              scLink.relayChunks[idx] = payload.slice(5);
+              scLink.relayGot++;
+              fresh = true;
+            }
+            try{ b.client.publish(ackTopic, String(idx)); }catch(e){}
+            if(!fresh) return;
+            var bytes = 0, ci;
+            for(ci = 0; ci < scLink.relayChunks.length; ci++){ if(scLink.relayChunks[ci]) bytes += scLink.relayChunks[ci].length; }
+            scLink.gotSize = bytes;
+            scLinkSetBar('recv', scLink.expect ? bytes / scLink.expect : 0);
+            if(Date.now() - (scLink._rTick || 0) > 400){
+              scLink._rTick = Date.now();
+              scLinkSetStatus('recv', 'Receiving over the relay… ' + scLinkFmt(bytes) + ' of ' + scLinkFmt(scLink.expect));
+            }
+            if(scLink.relayTotal && scLink.relayGot >= scLink.relayTotal && bytes >= scLink.expect){
+              scLink.got = scLink.relayChunks;
+              scLink.gotSize = bytes;
+              scLink.relayChunks = null;
+              scLinkFinishReceive();
+            }
+          });
+        }catch(e){}
+      })(list[i]);
     }
   }
 
@@ -12504,12 +12893,12 @@ function getApiHeaders() {
       return;
     }
     scLinkReset(false);
-    if(typeof RTCPeerConnection === 'undefined'){
-      scLinkSetStatus('recv', 'This device cannot open a direct link. Use a backup file below.');
+    if(typeof RTCPeerConnection === 'undefined' || typeof WebSocket === 'undefined'){
+      scLinkSetStatus('recv', 'This device cannot open a link. Use a backup file below.');
       return;
     }
     var gen = scLink.gen;
-    scLink.role = 'join'; scLink.code = code; scLink.topic = scLinkTopic(code); scLink.canceled = false;
+    scLink.role = 'join'; scLink.code = code; scLink.canceled = false;
     scLinkSetActive('recv', true);
     scLinkSetStatus('recv', 'Connecting to the other SideCut…');
     scLinkSetBar('recv', 0);
@@ -12521,27 +12910,44 @@ function getApiHeaders() {
         var dc = ev.channel; scLink.dc = dc; dc.binaryType = 'arraybuffer';
         dc.onopen = function(){
           if(!scLinkIs(gen)) return;
-          scLink.connected = true; scLinkClearTimer();
+          scLink.connected = true;
+          if(scLink.mode !== 'relay') scLink.mode = 'direct';
+          scLinkClearTimer(); scLinkStopRepublish();
           scLinkSetStatus('recv', 'Connected — receiving…');
         };
         dc.onmessage = function(e){ if(!scLinkIs(gen)) return; scLinkRecvMessage(e.data); };
         dc.onclose = function(){
-          if(scLinkIs(gen) && !scLink.finished && !scLink.importing) scLinkFail('recv', 'The other device closed the link before sending data.');
+          if(!scLinkIs(gen) || scLink.finished || scLink.importing) return;
+          if(scLink.mode === 'relay') return;
+          scLink.connected = false;
+          scLinkSetStatus('recv', 'Direct link closed — waiting for the relay…');
+          scLinkArmTimer('recv', gen, 'The other device stopped sending. Try again.');
         };
         dc.onerror = function(){
-          if(scLinkIs(gen) && !scLink.finished) scLinkFail('recv', 'The link had a problem. Try again or use a backup file below.');
+          if(!scLinkIs(gen) || scLink.finished || scLink.importing) return;
+          if(scLink.mode === 'relay') return;
+          scLink.connected = false;
+          scLinkSetStatus('recv', 'Direct link closed — waiting for the relay…');
+          scLinkArmTimer('recv', gen, 'The other device stopped sending. Try again.');
         };
       };
       pc.onconnectionstatechange = function(){
-        if(!scLinkIs(gen) || scLink.finished) return;
-        if(pc.connectionState === 'failed') scLinkFail('recv', 'Could not connect directly. Use a backup file below.');
+        if(!scLinkIs(gen) || scLink.finished || scLink.mode === 'relay') return;
+        if(pc.connectionState === 'failed' && scLink.answered) scLinkSetStatus('recv', 'Direct link blocked — waiting for the relay…');
       };
       var answered = false;
-      scLink.stopPoll = scLinkListen(scLink.topic, async function(msg){
-        if(!scLinkIs(gen)) return;
-        if(!msg || msg.from !== 'host' || msg.to !== code) return;
+      scLink.sigPending = null;
+      scLinkBusOpen(gen, function(b){
+        if(scLink.sigPending && !scLink.connected && scLink.mode !== 'relay'){
+          scLinkSignalPublish('j2h', scLink.sigPending.obj, scLink.sigPending.group);
+        }
+      });
+      scLink.stopPoll = scLinkSignalListen('h2j', async function(msg){
+        if(!scLinkIs(gen) || !msg || msg.to !== code || msg.from !== 'host') return;
+        if(msg.t === 'cancel'){ scLinkFail('recv', 'The other device canceled the link.'); return; }
+        if(msg.t === 'fail'){ scLinkFail('recv', 'The other device could not send: ' + (msg.reason || 'it stopped.')); return; }
         if(msg.t !== 'offer' || !msg.sdp || answered) return;
-        answered = true;
+        answered = true; scLink.answered = true;
         try{
           await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
           if(!scLinkIs(gen)) return;
@@ -12550,15 +12956,19 @@ function getApiHeaders() {
           if(!scLinkIs(gen)) return;
           await scLinkWaitIce(pc);
           if(!scLinkIs(gen)) return;
-          var pub = await scLinkPublish(scLink.topic, { g: 'j-answer-' + code, from: 'join', to: code, t: 'answer', sdp: pc.localDescription.sdp });
-          if(!scLinkIs(gen)) return;
-          if(!pub){ scLinkFail('recv', 'The relay could not be reached. Check your connection and try again.'); return; }
-          if(scLink.stopPoll){ scLink.stopPoll(); scLink.stopPoll = null; }
-          scLinkSetStatus('recv', 'Connected — waiting for your data…');
+          var answerObj = { from: 'join', to: code, t: 'answer', sdp: pc.localDescription.sdp };
+          scLink.sigPending = { dir: 'j2h', obj: answerObj, group: 'answer-' + code };
+          scLinkSignalPublish('j2h', answerObj, 'answer-' + code);
+          scLinkSetStatus('recv', 'Other device found — connecting…');
         }catch(e){
           if(scLinkIs(gen)) scLinkFail('recv', 'Could not answer the link: ' + scLinkErr(e));
         }
       });
+      scLinkRelayReceiveStart(gen);
+      scLink.repubTimer = setInterval(function(){
+        if(!scLinkIs(gen) || scLink.connected || scLink.finished || scLink.mode === 'relay') return;
+        if(scLink.sigPending) scLinkSignalPublish('j2h', scLink.sigPending.obj, scLink.sigPending.group);
+      }, SC_LINK_REPUBLISH_MS);
     }catch(e){
       if(scLinkIs(gen)) scLinkFail('recv', 'Could not receive: ' + scLinkErr(e));
     }
@@ -12630,7 +13040,7 @@ function getApiHeaders() {
       var v = ($('linkOut') && $('linkOut').value) || '';
       if(!v) return;
       try{
-        if(navigator.share){ await navigator.share({ title: 'SideCut Link', text: 'Open this in SideCut to receive my library: ' + v }); return; }
+        if(navigator.share){ await navigator.share({ title: 'SideCut Link', text: 'SideCut Link - open Settings > Link in SideCut on your other device and paste this link or its code: ' + v }); return; }
       }catch(_e){}
       try{ if(typeof copyTextToClipboard === 'function') copyTextToClipboard(v); else await navigator.clipboard.writeText(v); toast('Link copied — paste it on the other device.', 3000); }catch(_e2){}
     });
@@ -23261,7 +23671,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
     fps: 0, perf: null, perfBad: 0, slowH: {}, fxBlocked: false, fxManual: false,
     // 85.3.13 - how many sizes the rate has taken away for this film, and the rate the size
     // it left behind was showing. A smaller size is tried while the size is the cost.
-    rateSteps: 0, rateNow: 0, rateBest: 0
+    rateSteps: 0, rateNow: 0, rateBest: 0,
+    // 95.3 - the last second the picture was really on, and when it was seen there.
+    stallT: null, stallAt: 0
   };
 
   var SC_VQ_KEY = 'scVideoQuality';
@@ -23282,6 +23694,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   var SC_VQ_PERF_ROUNDS = 2;               // that many bad windows in a row before the picture steps back
   var SC_VQ_VOICE_GRACE = 1.2;             // how far the sound may run ahead of a picture that is waiting for bytes
   var SC_VQ_RATE_STEPS = 4;                // how many sizes the rate may give up for one film
+  var SC_VQ_STALL_MS = 12000;              // a picture that has not moved for this long has stopped, not played
   var SC_VQ_FULL_SHARE = 0.5;              // a clip shorter than half the song is a teaser, not its video
   // 90.8 - A MUSIC VIDEO IS THE WHOLE SONG. An upload that stops well before the song does
   // is an edit of it, and it is only played when the search has nothing whole to offer.
@@ -23964,6 +24377,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
         var film = (pv && isFinite(pv.duration) && pv.duration > 0) ? Number(pv.duration) : 0;
         var at = pv ? (Number(pv.currentTime) || 0) : 0;
         if(film > 0 && at >= film - 0.6) return;               // the picture is at its end too
+        if(scVideoVoiceNextUpload(at)) return;                 // 95.3 - a cut sound is not the end of the film
         scVideoAuxFallBack('the sound ran out first');
       });
     }
@@ -25883,6 +26297,49 @@ function startLyricsAutoScroll(keepPos, noReset) {
     return false;
   }
 
+
+  // 95.3 - A PICTURE THAT STOPPED IS NOT A PICTURE THAT ENDED.
+  //
+  // A sharp size's address is capped by the site at its first megabyte. A media element
+  // that is refused the next range sometimes goes quiet instead of raising an error: the
+  // picture sits on its last frame while the clock reads as playing. This watches the second
+  // the picture is really on. When it has not moved for SC_VQ_STALL_MS, the element has no
+  // data in hand to keep going (readyState under 3) and nothing paused it (hold, a scrub, a
+  // backgrounded app), the SIZE has failed, not the film: the app's own reader gets one try,
+  // and then the size lands on a smaller copy that plays the whole video - the single-file
+  // row when that is what answers. A one-stream row is never judged here: it is the row that
+  // already plays whole, and a slow connection under it is not a cut.
+  function scVideoStallCheck(v){
+    var st = scVideoState;
+    if(!st || !st.open || st.bg || st.hold || st.scrubbing || st.coverOn){
+      if(st){ st.stallT = null; st.stallAt = 0; }
+      return false;
+    }
+    var from = st.rung;
+    if(!from || from.muxed){ st.stallT = null; st.stallAt = 0; return false; }
+    if(!v || !v.src || v.paused || v.ended){ st.stallT = null; st.stallAt = 0; return false; }
+    var t = Number(v.currentTime) || 0;
+    if(st.stallT == null || Math.abs(t - Number(st.stallT)) > 0.25){
+      st.stallT = t; st.stallAt = 0; return false;
+    }
+    var now = 0;
+    try{ now = Date.now ? Date.now() : new Date().getTime(); }catch(_eStallNow){ now = 0; }
+    if(!now) return false;
+    if(!st.stallAt){ st.stallAt = now; return false; }
+    if((now - Number(st.stallAt)) < SC_VQ_STALL_MS) return false;
+    // DATA IN HAND IS NOT A STALL. A picture that can still play on is not acted on.
+    if(Number(v.readyState) >= 3){ st.stallAt = 0; return false; }
+    st.stallT = null; st.stallAt = 0;
+    var why = (from.label || 'This picture') + ' stopped at ' + scVideoMMSS(t) + ' and did not go on.';
+    scVideoFoot(why + ' Moving to a copy that plays the whole film.');
+    if(st.resumeAt == null && t > 0.5) st.resumeAt = t;
+    if(st.streamFor !== from && typeof scVideoStream === 'function' && scVideoStream(from)) return true;
+    if(typeof scVideoLand === 'function' && scVideoLand(why + ' Moving to a size that plays the whole film.',
+        'Nothing smaller answered here either - pick a size from the list, or NEXT.')) return true;
+    if(typeof scVideoFailed === 'function'){ scVideoFailed(true); return true; }
+    return false;
+  }
+
   function scVideoAttach(src, via, switching){
     var v = scVideoEl('scVideoEl');
     if(!v || !src) return;
@@ -25892,6 +26349,8 @@ function startLyricsAutoScroll(keepPos, noReset) {
     scVideoState.watchMore = 0;              // a new source gets its own two windows
     scVideoState.shortSeen = 0;              // and its own length verdict (85.5)
     scVideoState.voiceCutSeen = 0;           // and the sound's own length (85.7)
+    scVideoState.stallT = null;              // and its own progress, for the stall check (95.3)
+    scVideoState.stallAt = 0;
     // AND ITS OWN FIRST FRAME. The canvas still holds the last picture of the size that
     // was left, so it may not cover the stage again until it holds this one.
     scVideoState.fxPainted = 0;
@@ -26076,6 +26535,18 @@ function startLyricsAutoScroll(keepPos, noReset) {
       scVideoOwnSound(true);
       scVideoFoot('The paired track of this size would not play (' + why + ') - the size carries its own sound.');
       scVideoTickStart();
+      return;
+    }
+    // 95.3 - A CUT SOUND COPY IS NOT THE END OF THE FILM. When this upload has a
+    // single-file copy of the whole film, that copy takes the picture at the second the
+    // film had reached - one file, its own sound - instead of the song taking the sound
+    // over a muted picture and leaving a minute of video behind.
+    var whole = null;
+    try{ whole = (typeof scVideoWholeRung === 'function') ? scVideoWholeRung() : null; }catch(_eAfWhole){ whole = null; }
+    if(whole && whole !== rung){
+      scVideoFoot('The sound of ' + (rung ? rung.label : 'this size') + ' ran out (' + why +
+        ') - the whole film plays in its own single-file copy instead, from this second.');
+      scVideoApplyRung(whole, true);
       return;
     }
     scVideoState.audioMode = 'song';
@@ -26326,6 +26797,8 @@ function startLyricsAutoScroll(keepPos, noReset) {
     // element while it runs, and it is what decides whether a size is a picture or a
     // slideshow.
     scVideoPerfSample();
+    // 95.3 - AND A PICTURE THAT HAS STOPPED IS ASKED ABOUT ON THE SAME TICK.
+    if(typeof scVideoStallCheck === 'function' && scVideoStallCheck(v)){ scVideoClock(); return; }
     // THE SECOND IS WRITTEN DOWN WHILE IT PLAYS, so a tab the phone kills is a tab that
     // still knows where the film was when it is entered again.
     scVideoPosTick();
@@ -26641,6 +27114,16 @@ function startLyricsAutoScroll(keepPos, noReset) {
         if(!bytes || !bytes.length){
           if(!off){ scVideoStreamDown(rung, 'the reader came back with nothing'); return; }
           done = true; scVideoState.streamBusy = false;
+          // 95.3 - A READ REFUSED MID-FILM IS THE SIZE ENDING, NOT THE FILM ENDING. The site
+          // caps a row at its first megabyte, and closing the buffer here told the element
+          // the film was over - the picture simply stopped at the cut. The size is given up
+          // instead, so the failure road can land on a copy that plays the whole video. A row
+          // with no length known still ends its buffer at its own end, as before.
+          if(size > 0 && off < size){
+            scVideoStreamDown(rung, 'the reader stopped at ' + Math.max(1, Math.round(off / 1048576)) +
+              ' MB of ' + Math.max(1, Math.round(size / 1048576)) + ' MB');
+            return;
+          }
           try{ if(ms.readyState === 'open') ms.endOfStream(); }catch(_eEos2){}
           return;
         }
@@ -27149,9 +27632,58 @@ function startLyricsAutoScroll(keepPos, noReset) {
       scVideoApplyRung(mux, true);
       return true;
     }
+    // 95.3 - AND AN UPLOAD WITH NO WHOLE COPY OF ITS OWN IS NOT THE LAST WORD. Another
+    // upload of the song may carry the whole film; the next result is tried before the
+    // song takes the sound (the same cap of four per song scVideoCutNext keeps).
+    if(typeof scVideoNext === 'function'){
+      var keyC = String(scVideoState.songKey || '');
+      if(scVideoState.shortFor !== keyC){ scVideoState.shortFor = keyC; scVideoState.shortSteps = 0; }
+      var more = scVideoState.cands || [];
+      if(more.length > 1 && Number(scVideoState.shortSteps) < 4){
+        scVideoState.shortSteps = Number(scVideoState.shortSteps) + 1;
+        scVideoFoot(note + ' - trying the next upload of this song.');
+        scVideoNext();
+        return true;
+      }
+    }
     scVideoFoot(note + ' - the song runs under the picture.');
     scVideoAuxFallBack('the sound of this size is only ' + scVideoMMSS(voice) + ' long');
     return true;
+  }
+
+
+  // 95.3 - A SOUND THAT RAN OUT BEFORE THE FILM IS NOT THE END OF THE VIDEO.
+  //
+  // The site caps an audio-only copy of a music upload at its first megabyte - about
+  // fifty-five to fifty-seven seconds - while the same upload's single-file copy (and the
+  // next upload of the song) runs the whole film. Until now the sound simply ending handed
+  // the picture to the ordinary song and muted it at that second. This is the road past it:
+  // the whole single-file copy becomes the picture from the same second when this upload
+  // has one, and otherwise the next result of the search is tried (the same cap of four per
+  // song scVideoCutNext keeps). Only when neither exists does the song take the sound under
+  // the picture, as before.
+  function scVideoVoiceNextUpload(at){
+    var rung = scVideoState.rung;
+    if(!rung || rung.muxed) return false;
+    var whole = null;
+    try{ whole = (typeof scVideoWholeRung === 'function') ? scVideoWholeRung() : null; }catch(_eVNWhole){ whole = null; }
+    if(whole && whole !== rung){
+      scVideoFoot('The sound of this upload ran out at ' + scVideoMMSS(at) +
+        ' - the whole film plays in its single-file copy of this upload instead, from this second.');
+      scVideoApplyRung(whole, true);
+      return true;
+    }
+    var key = String(scVideoState.songKey || '');
+    if(scVideoState.shortFor !== key){ scVideoState.shortFor = key; scVideoState.shortSteps = 0; }
+    var cands = scVideoState.cands || [];
+    if(cands.length > 1 && Number(scVideoState.shortSteps) < 4){
+      scVideoState.shortSteps = Number(scVideoState.shortSteps) + 1;
+      scVideoFoot('The sound of this upload ran out at ' + scVideoMMSS(at) +
+        ' - trying the next upload of this song for the whole film.');
+      scVideoNext();
+      return true;
+    }
+    return false;
   }
 
   // 85.7 - A FILM THAT RAN OUT IS A CUT, AND THE NEXT RESULT IS TRIED BEFORE THE SONG TAKES
@@ -28576,7 +29108,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '95.1.0';
+  const APP_VERSION = '95.3.0';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -29260,6 +29792,17 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+  { version: '95.3.0', date: 'December 28, 2026', title: 'The music video plays the whole film instead of stopping at about a minute', items: [
+      'A music video no longer stops about a minute in. When a copy of the video is cut short, or its sound copy runs out early, the tab moves to the same video\u2019s whole copy instead, or to the next upload of the song that has the whole film, and keeps playing from the same second.',
+      'If the picture stops moving forward because the site stopped serving that copy, the tab treats that size as failed and lands on the sharpest size that plays the whole video, instead of sitting still.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
+  { version: '95.2.0', date: 'December 28, 2026', title: 'SideCut Link connects again and finishes the transfer', items: [
+      'SideCut Link works again. The relay was refusing the connection request from the app, so neither the link nor the 6-character code could join two devices. The handshake now uses a relay that accepts it.',
+      'If a direct device-to-device connection cannot be made, the backup still moves over the relay, so the transfer finishes either way.',
+      'The Link tab now says to open Settings > Link on the other device and paste the link or type the code.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
   { version: '95.1.0', date: 'December 26, 2026', title: 'SideCut Link connects again, with a short link and clearer controls', items: [
       'SideCut Link now connects to the other device and finishes the transfer instead of getting stuck. It stops waiting on its own when the other device does not answer.',
       'A Link is much shorter now. The other device can use the link or the 6-character code.',

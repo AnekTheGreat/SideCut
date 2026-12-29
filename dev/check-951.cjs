@@ -60,16 +60,19 @@ check('the short link itself gives back the code without a request',
 check('the receiver finish is no longer blocked by its own busy flag',
   !/function scLinkFinishReceive\(\)\{[\s\S]{0,200}if\(scLink\.busy\) return;/.test(html) &&
   html.includes('if(scLink.finished || scLink.importing) return;'));
-check('the relay poll advances with since and can be stopped',
-  html.includes("'/json?poll=1&since=' + encodeURIComponent(since)") && html.includes('function stop(){ stopped = true;'));
-check('the poll stops once the handshake is done',
-  (html.match(/scLink\.stopPoll\(\)/g) || []).length >= 4);
+// 95.2 superseded the ntfy long-poll: the handshake is published over public
+// MQTT brokers on SC_LINK_BROKERS and repeated until the other side answers.
+check('the handshake rides a relay that accepts a browser publish (95.2)',
+  html.includes('var SC_LINK_BROKERS = [') && html.includes('scLinkSignalPublish') &&
+  html.includes('SC_LINK_REPUBLISH_MS'));
+check('the repeat stops once the handshake is done',
+  (html.match(/scLinkStopRepublish\(\)/g) || []).length >= 4);
 check('both sides have a connection timeout', html.includes('var SC_LINK_TIMEOUT_MS = 90000;') &&
   /scLinkArmTimer\('send', gen/.test(html) && /scLinkArmTimer\('recv', gen/.test(html));
 check('sending stops on a closed channel and on a stalled peer',
   html.includes("if(!scLinkIs(gen) || dc.readyState !== 'open') throw new Error('The link closed.');") &&
   html.includes("if(now - lastMove > 45000) throw new Error('The other device stopped taking data.');"));
-check('a handshake message fits the relay limit', html.includes('var parts = [], chunk = 1000;'));
+check('a handshake message fits the relay limit', html.includes('var SC_LINK_SIG_CHUNK = 900;'));
 check('the boot param is removed from the address before receiving',
   html.includes("q.delete('l'); q.delete('link');") && html.includes('history.replaceState(null,'));
 
@@ -112,9 +115,12 @@ check('the boot param is removed from the address before receiving',
     grabVar('SC_LINK_ALPHABET'), grabVar('SC_LINK_CODE_LEN'), grabVar('SC_LINK_TIMEOUT_MS'), grabVar('scLink'),
     grab('scLinkIs'), grab('scLinkErr'), grab('scLinkSleep'), grab('scLinkTopic'), grab('scLinkMakeCode'),
     grab('scLinkCodeFrom'), grab('scLinkUrl'), grab('scLinkFmt'), grab('scLinkSetStatus'), grab('scLinkSetBar'),
-    grab('scLinkSetActive'), grab('scLinkShorten'), grab('scLinkListen'), grab('scLinkClearTimer'),
+    grab('scLinkSetActive'), grab('scLinkShorten'), grab('scLinkClearTimer'),
+    grab('scLinkStopRepublish'), grab('scLinkClearDirect'), grab('scLinkBrokersClose'),
     grab('scLinkReset'), grab('scLinkFail'), grab('scLinkCancel'), grab('scLinkSendPiece'), grab('scLinkRecvMessage'),
-    grab('scLinkFinishReceive')
+    grab('scLinkFinishReceive'), grab('scLinkTopic'), grab('scLinkSignalListen'), grab('scLinkBytes'), grab('scLinkEncStr'),
+    grab('scLinkUtf8'), grab('scLinkDecode'),
+    'var SC_LINK_SIG_CHUNK = 900;', 'var SC_LINK_CHUNK = 65536;', 'var SC_LINK_DIRECT_MS = 9000;', 'var SC_LINK_REPUBLISH_MS = 2500;'
   ].filter(Boolean).join('\n');
   vm.runInContext(source, ctx);
 
@@ -136,30 +142,33 @@ check('the boot param is removed from the address before receiving',
     const short = await ctx.scLinkShorten(code);
     check('a made link is shortened to spoo.me/<code>', short === 'https://spoo.me/' + code, short);
 
-    // ---- The listener advances since and stops when told -----------------
+    // ---- The signal is reassembled once, even when it arrives twice -------
+    // 95.2 replaced the ntfy poll with MQTT topics; the reassembly contract is
+    // the same, so it is driven against two fake brokers here.
+    ctx.TextEncoder = TextEncoder; ctx.TextDecoder = TextDecoder;
+    const subs = [];
+    ctx.scLink.brokers = [
+      { client: { subscribe: function (topic, fn) { subs.push({ topic: topic, fn: fn }); } } },
+      { client: { subscribe: function (topic, fn) { subs.push({ topic: topic, fn: fn }); } } }
+    ];
+    ctx.scLink.code = code;
     const payload = JSON.stringify({ from: 'host', to: code, t: 'offer', sdp: 'a'.repeat(2400) });
-    const c1 = payload.slice(0, 1000), c2 = payload.slice(1000, 2000), c3 = payload.slice(2000);
-    const line = function (id, g, n, i, d) {
-      return JSON.stringify({ id: id, message: JSON.stringify({ sl: 1, g: g, n: n, i: i, d: d }) });
+    const c1 = payload.slice(0, 900), c2 = payload.slice(900, 1800), c3 = payload.slice(1800);
+    const chunk = function (i, d) {
+      return Buffer.from(JSON.stringify({ sl: 2, g: 'offer-' + code, n: 3, i: i, d: d }));
     };
-    listenResponses = [line('m1', 'g1', 3, 0, c1) + '\n' + line('m2', 'g1', 3, 1, c2) + '\n' + line('m3', 'g1', 3, 2, c3) + '\n'];
     let got = null;
-    const before = fetchCalls.length;
-    const stop = ctx.scLinkListen('sidecut-link-' + code.toLowerCase(), function (msg) { got = msg; });
-    await new Promise(function (r) { setImmediate(r); });
-    await new Promise(function (r) { setImmediate(r); });
+    const stopSig = ctx.scLinkSignalListen('h2j', function (msg) { got = msg; });
+    check('the listener subscribes on both brokers', subs.length === 2 && subs[0].topic === 'sidecut-link/' + code.toLowerCase() + '/h2j');
+    subs[0].fn(chunk(0, c1)); subs[0].fn(chunk(1, c2));
+    check('a half signal does not fire', got === null);
+    subs[0].fn(chunk(2, c3));
     check('a three-chunk signal is reassembled once', !!got && got.sdp.length === 2400 && got.t === 'offer');
-    check('the first poll asks for all messages', fetchCalls[before].url.indexOf('since=all') !== -1);
-    const timer = timers[timers.length - 1];
-    check('the listener schedules its next poll at a steady interval', !!timer && timer.ms === 1200);
-    listenResponses = [''];
-    timer.fn();
-    await new Promise(function (r) { setImmediate(r); });
-    await new Promise(function (r) { setImmediate(r); });
-    check('the next poll asks only for newer messages', fetchCalls[fetchCalls.length - 1].url.indexOf('since=m3') !== -1,
-      fetchCalls[fetchCalls.length - 1].url);
-    stop();
-    check('stopping the listener clears its timer', timers[timers.length - 1].cleared === true);
+    got = null;
+    subs[1].fn(chunk(0, c1)); subs[1].fn(chunk(1, c2)); subs[1].fn(chunk(2, c3));
+    check('the copy from the second broker is ignored', got === null);
+    stopSig();
+    check('stopping the listener ignores later messages', (function () { got = null; subs[0].fn(chunk(0, c1)); return got === null; })());
 
     // ---- The receiver finishes instead of deadlocking --------------------
     const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
@@ -217,11 +226,12 @@ check('the boot param is removed from the address before receiving',
 function finish() {
   const { atLeast } = require('./version.cjs');
   const ver = (html.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-  check('the page is 95.1.0', html.includes("const APP_VERSION = '95.1.0';"), ver);
+  // 95.2 moves the version on; this gate keeps checking its own 95.1 notes.
+  check('the page is 95.1.0 or later', atLeast(ver, '95.1.0'), ver);
   check('the version is at least 95.0.0', atLeast(ver, '95.0.0'), ver);
-  check('the shell cache moved to 95.1.0', sw.includes('sidecut-shell-v95.1.0'));
+  check('the shell cache moved to 95.1.0 or later', /sidecut-shell-v9[5-9]/.test(sw), (sw.match(/sidecut-shell-v[0-9.]+/) || [])[0]);
   const noteMark = "{ version: '95.1.0', date: 'December 26, 2026'";
-  check('the release carries visible patch notes at the head', html.indexOf(noteMark) !== -1 &&
+  check('the release carries visible patch notes', html.indexOf(noteMark) !== -1 &&
     html.indexOf(noteMark) < html.indexOf("{ version: '95.0.0', date: 'December 26, 2026'"));
   const clStart = html.indexOf('const CHANGELOG = [');
   const clOne = clStart >= 0 ? html.indexOf(noteMark, clStart) : -1;

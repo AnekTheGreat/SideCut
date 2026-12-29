@@ -40,7 +40,11 @@ check('the export can hand back the blob instead of saving it',
   html.includes("if(opts.returnBlob){") && html.includes('return blob;'));
 check('the transfer uses a direct data channel', html.includes("pc.createDataChannel('sidecut-link', { ordered: true })"));
 check('the receiver imports the finished zip', html.includes('await importLibrary(file);'));
-check('the relay carries only the handshake, never the data', html.includes("var SC_LINK_RELAY = 'https://ntfy.sh/';") &&
+// 95.2 replaced the ntfy relay (it refuses browser publishes now) with public
+// MQTT brokers over secure WebSocket; the direct channel is still the main path.
+check('the relay carries only the handshake, never the data (95.2: MQTT brokers)',
+  html.includes('var SC_LINK_BROKERS = [') && html.includes("'wss://broker.hivemq.com:8884/mqtt'") &&
+  html.includes("'wss://broker.emqx.io:8084/mqtt'") &&
   html.indexOf('var CHUNK = 16384;') !== -1 && html.indexOf('dc.send(u8.slice().buffer);') !== -1);
 check('opening a ?link= address opens the Link tab and receives (95.1: boots via scLinkBootParam)',
   (html.includes("new URLSearchParams(location.search).get('link')") || html.includes('window.scLinkBootParam()')) &&
