@@ -1414,8 +1414,21 @@
   color:var(--coral); user-select:all;
 }
 .sc-link-status{ font-size:12px; color:var(--ink-dim); margin-top:10px; min-height:16px; line-height:1.45; }
-.sc-link-track{ height:4px; border-radius:4px; background:rgba(255,255,255,0.08); overflow:hidden; margin-top:6px; }
-.sc-link-fill{ height:100%; width:0%; background:var(--coral); transition:width .2s; }
+.sc-link-track{ height:10px; border-radius:999px; background:rgba(255,255,255,0.08); overflow:hidden; margin-top:8px; }
+.sc-link-fill{ height:100%; width:0%; border-radius:999px; background:var(--coral); transition:width .2s; }
+/* 95.4 - one clear progress panel at the top of the Link tab. */
+.sc-link-progress{
+  border:1px solid color-mix(in srgb, var(--coral) 45%, var(--line));
+  border-radius:14px; padding:13px 14px; margin-bottom:14px;
+  background:rgba(255,255,255,0.03);
+}
+.sc-link-progress-head{ display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+.sc-link-progress-title{ font-size:13.5px; font-weight:700; }
+.sc-link-progress-pct{ font-size:14px; font-weight:800; color:var(--coral); flex-shrink:0; font-variant-numeric:tabular-nums; }
+.sc-link-progress-text{ font-size:12px; color:var(--ink-dim); line-height:1.45; margin-top:4px; min-height:16px; }
+.sc-link-progress-track{ height:10px; border-radius:999px; background:rgba(255,255,255,0.09); overflow:hidden; margin-top:8px; }
+.sc-link-progress-fill{ height:100%; width:0%; border-radius:999px; background:var(--coral); transition:width .25s; }
+.sc-link-progress-note{ font-size:10.5px; color:var(--ink-dim); line-height:1.45; margin-top:8px; }
 .sc-link-fallback{ font-size:11.5px; color:var(--ink-dim); line-height:1.6; margin-top:4px; }
 .sc-link-fallback .sc-link-row{ margin-top:8px; }
 .sc-link-fallback .sc-link-btn{ min-height:40px; font-size:12.5px; }
@@ -1506,7 +1519,7 @@
 #settingsPaneMore .playlist-pick-btn{ border-radius:10px; }
 /* ─── Settings tab strip horizontal scrollbar ─── */
 #settingsTabStrip::-webkit-scrollbar {
-  height: 6px;
+  height: 10px;
 }
 #settingsTabStrip::-webkit-scrollbar-track {
   background: transparent;
@@ -1521,7 +1534,11 @@
 }
 #settingsTabStrip {
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
+  /* 95.4 - a real scrollbar on a computer: the old `none` hid the only horizontal
+     handle a mouse had, and a finger was the only way the row could move. */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--coral) 45%, transparent) transparent;
+  cursor: grab;
   overflow-x: auto !important;
   overflow-y: hidden;
   /* 80.6.2 - SMOOTH, IN THE ONLY PLACE CSS CAN MAKE IT SO. Touch scrolling is the
@@ -1553,6 +1570,12 @@
   -webkit-user-drag: none;
   user-select: none;
 }
+
+/* 95.4 - the settings strip pans with a mouse: click-drag, the wheel, the scrollbar. */
+#settingsTabStrip{ outline: none; }
+#settingsTabStrip:focus-visible{ box-shadow: inset 0 0 0 2px var(--coral); border-radius: 8px; }
+#settingsTabStrip.sc-dragging{ cursor: grabbing; scroll-behavior: auto; user-select: none; -webkit-user-select: none; }
+#settingsTabStrip.sc-dragging > .tab{ pointer-events: none; }
 
 /* ─── Settings pane scrollbar ─── */
 .settings-scroll {
@@ -6379,6 +6402,16 @@ html, body{ max-width:100%; overflow-x:hidden; }
       <div style="text-align:center; margin-bottom:14px;">
         <div style="font-size:15px; font-weight:600; margin-bottom:6px;">SideCut Link</div>
         <div style="font-size:12px; color:var(--ink-dim); line-height:1.5;">Move all of your data from one device to another. Your songs, covers, playlists, albums, tags, stats and settings travel together. Keep both devices online.</div>
+      </div>
+      <!-- 95.4 - one progress panel for a running Link transfer, always at the top. -->
+      <div id="linkProgressCard" class="sc-link-progress" style="display:none;">
+        <div class="sc-link-progress-head">
+          <div class="sc-link-progress-title" id="linkProgressTitle">SideCut Link</div>
+          <div class="sc-link-progress-pct" id="linkProgressPct">0%</div>
+        </div>
+        <div class="sc-link-progress-text" id="linkProgressText"></div>
+        <div class="sc-link-progress-track"><div class="sc-link-progress-fill" id="linkProgressBar"></div></div>
+        <div class="sc-link-progress-note">You can close Settings — this transfer keeps running. Follow it on Home.</div>
       </div>
       <div class="sc-link-card">
         <div class="sc-link-title">Send from this device</div>
@@ -12083,7 +12116,10 @@ function getApiHeaders() {
     answered: false, mode: '', relayStarted: false,
     sent: 0, total: 0, got: [], gotSize: 0, expect: 0, name: '',
     pc: null, dc: null, brokers: [], timer: null, directTimer: null, repubTimer: null,
-    stopPoll: null, sigPending: null, relayChunks: null, relayGot: 0, relayTotal: 0 };
+    stopPoll: null, sigPending: null, relayChunks: null, relayGot: 0, relayTotal: 0,
+    pct: 0, statusText: '', activeRole: '', held: false, packing: false, useSink: false, sink: null,
+    sendEntry: null, recvChain: null, relaySeen: null, relayBytes: 0,
+    endedAt: 0, endedOk: true, endedRole: '', endedText: '', doneSeen: false };
 
   function scLinkIs(gen){ return scLink.gen === gen && !scLink.canceled; }
   function scLinkErr(e){ return (e && e.message) ? e.message : String(e || 'Unknown error'); }
@@ -12119,10 +12155,16 @@ function getApiHeaders() {
   function scLinkSetStatus(which, text){
     var el = $(which === 'send' ? 'linkSendStatus' : 'linkRecvStatus');
     if(el) el.textContent = text || '';
+    scLink.statusText = text || '';
+    scLink.activeRole = which === 'send' ? 'send' : 'recv';
+    if(typeof scLinkRefreshUI === 'function') scLinkRefreshUI();
   }
   function scLinkSetBar(which, frac){
     var el = $(which === 'send' ? 'linkSendBar' : 'linkRecvBar');
-    if(el) el.style.width = Math.max(0, Math.min(100, Math.round((Number(frac) || 0) * 100))) + '%';
+    var f = Math.max(0, Math.min(1, Number(frac) || 0));
+    if(el) el.style.width = Math.round(f * 100) + '%';
+    scLink.pct = f;
+    if(typeof scLinkRefreshUI === 'function') scLinkRefreshUI();
   }
   function scLinkSetActive(which, active){
     if(which === 'send'){
@@ -12386,15 +12428,39 @@ function getApiHeaders() {
 
   async function scBuildLinkBackupBlob(){
     if(typeof JSZip === 'undefined') throw new Error('The backup builder did not load. Check your connection and try again.');
-    var blob = await runZipExport({
-      kindLabel: 'library',
-      tracks: allTracks.slice(),
-      manifest: { playlists: playlists, tracks: [], settings: {}, stats: {}, version: 2 },
-      filename: 'sidecut-library.zip',
-      returnBlob: true,
-      quiet: true,
-      attachManifestExtras: scAttachLibraryExtras
-    });
+    // 95.4 - pack the zip straight to a private file on disk when the browser has one.
+    // The old path built the whole archive inside the page's memory, and on a big
+    // library the app ran out of memory and closed itself mid-transfer.
+    var entry = null;
+    if(typeof scLinkOpfsOpen === 'function'){
+      try{ entry = await scLinkOpfsOpen('send'); }catch(_eOp){ entry = null; }
+    }
+    if(entry) scLink.sendEntry = entry;
+    scLink.packing = true;
+    try{ if(typeof window !== 'undefined') window.__scLinkPacking = true; }catch(_eWpx){}
+    try{ scLinkPackingTick(0); }catch(_ePt0){}
+    var blob = null;
+    try{
+      blob = await runZipExport({
+        kindLabel: 'library',
+        tracks: allTracks.slice(),
+        manifest: { playlists: playlists, tracks: [], settings: {}, stats: {}, version: 2 },
+        filename: 'sidecut-library.zip',
+        returnBlob: !entry,
+        opfsTarget: entry ? entry.handle : null,
+        linkPack: true,
+        quiet: true,
+        attachManifestExtras: scAttachLibraryExtras
+      });
+    } finally {
+      scLink.packing = false;
+      try{ if(typeof window !== 'undefined') window.__scLinkPacking = false; }catch(_eWpy){}
+      try{ exportState.active = false; exportState.finishedAt = 0; exportState.lastErr = ''; exportState.seen = true; }catch(_eEs){}
+    }
+    if(entry && !(blob && blob.__scOpfs)){
+      try{ scLinkOpfsDrop(entry); }catch(_eOd){}
+      if(scLink.sendEntry === entry) scLink.sendEntry = null;
+    }
     if(!blob) throw new Error('Could not build the backup.');
     return blob;
   }
@@ -12415,9 +12481,330 @@ function getApiHeaders() {
       scLinkFail(which, text);
     }, SC_LINK_TIMEOUT_MS);
   }
+  // 95.4 - the Link progress model. Both the Link tab panel and the Home card read
+  // the same state, and both are painted by scLinkRefreshUI().
+  function scLinkActiveRole(){
+    try{
+      if(scLink.packing) return 'send';
+      if(scLink.importing) return 'recv';
+      if(scLink.role === 'host') return scLink.finished ? '' : 'send';
+      if(scLink.role === 'join') return scLink.finished ? '' : 'recv';
+    }catch(e){}
+    return '';
+  }
+  function scLinkHoldStart(){
+    if(scLink.held) return;
+    scLink.held = true;
+    try{ if(typeof scRunJobStart === 'function') scRunJobStart('SideCut Link', 'Moving your library'); }catch(_eH1){}
+  }
+  function scLinkHoldEnd(){
+    if(!scLink.held) return;
+    scLink.held = false;
+    try{ if(typeof scRunJobEnd === 'function') scRunJobEnd(); }catch(_eH2){}
+  }
+  function scLinkEnded(ok, role, msg){
+    scLink.endedAt = Date.now();
+    scLink.endedOk = !!ok;
+    scLink.endedRole = role === 'send' ? 'send' : 'recv';
+    scLink.endedText = msg || '';
+    scLink.doneSeen = false;
+    try{ scLinkRefreshUI(); }catch(e){}
+  }
+  function scLinkRefreshUI(){
+    try{
+      var pane = $('linkProgressCard');
+      var role = scLinkActiveRole();
+      var pct = Math.max(0, Math.min(100, Math.round((Number(scLink.pct) || 0) * 100)));
+      var txt = scLink.statusText || '';
+      if(pane){
+        pane.style.display = role ? '' : 'none';
+        if(role){
+          var t = $('linkProgressTitle'), p = $('linkProgressPct'), s = $('linkProgressText'), b = $('linkProgressBar');
+          if(t) t.textContent = role === 'send' ? 'Sending your library' : 'Receiving your library';
+          if(p) p.textContent = pct + '%';
+          if(s) s.textContent = txt || (role === 'send' ? 'Starting…' : 'Connecting…');
+          if(b) b.style.width = pct + '%';
+        }
+      }
+      try{ renderHomeExportPopup(); }catch(_eHp){}
+    }catch(e){}
+  }
+  function scLinkPackingTick(pct){
+    var p = Math.max(0, Math.min(99, Math.round(Number(pct) || 0)));
+    scLink.activeRole = 'send';
+    scLinkSetStatus('send', 'Packing your library… ' + p + '%');
+    scLinkSetBar('send', p / 100);
+  }
+  // The Home card for a running or freshly-finished Link transfer.
+  function buildHomeLinkCard(){
+    try{
+      var esc = function(s){ try{ return typeof escapeHtml === 'function' ? escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }catch(_eEc){ return String(s == null ? '' : s); } };
+      if(typeof scLink === 'undefined' || !scLink) return '';
+      var role = (typeof scLinkActiveRole === 'function') ? scLinkActiveRole() : '';
+      if(role){
+        var pct = Math.max(0, Math.min(100, Math.round((Number(scLink.pct) || 0) * 100)));
+        var txt = scLink.statusText || (role === 'send' ? 'Packing your library…' : 'Connecting…');
+        return `
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
+          <span style="font-size:18px;">${role === 'send' ? '📤' : '📥'}</span>
+          <div style="flex:1; min-width:0;">
+            <div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px;">
+              <div style="font-weight:600; font-size:13.5px; color:var(--coral);">${role === 'send' ? 'SideCut Link — sending your library' : 'SideCut Link — receiving your library'}</div>
+              <div style="font-weight:800; font-size:13px; color:var(--coral); flex-shrink:0; font-variant-numeric:tabular-nums;">${pct}%</div>
+            </div>
+            <div style="font-size:11.5px; color:var(--ink-dim);">${esc(txt)}</div>
+          </div>
+        </div>
+        <div style="height:10px; background:var(--bg-raised); border-radius:999px; overflow:hidden;"><div style="height:100%; width:${pct}%; background:var(--coral); transition:width .25s;"></div></div>
+        <div style="font-size:10.5px; color:var(--ink-dim); margin-top:6px;">You can close Settings — the transfer keeps running.</div>`;
+      }
+      if(scLink.endedAt && !scLink.doneSeen){
+        var ok = !!scLink.endedOk;
+        var et = scLink.endedText || (ok ? 'SideCut Link finished.' : 'SideCut Link stopped.');
+        return `
+        <div data-dismiss="link" title="Tap to dismiss" style="display:flex; align-items:center; gap:10px; cursor:pointer;">
+          <span style="font-size:18px; color:${ok ? 'var(--coral)' : 'var(--ink-dim)'};">${ok ? '✓' : '✗'}</span>
+          <div style="flex:1; min-width:0;">
+            <div style="font-weight:600; font-size:13.5px; color:${ok ? 'var(--coral)' : '#ff6b6b'};">${ok ? 'SideCut Link complete' : 'SideCut Link stopped'}</div>
+            <div style="font-size:11.5px; color:var(--ink-dim);">${esc(et)}</div>
+          </div>
+          <span style="font-size:13px; color:var(--ink-dim); flex-shrink:0;">✕</span>
+        </div>`;
+      }
+    }catch(e){}
+    return '';
+  }
+  // 95.4 - SideCut Link keeps its big files on disk instead of in the page's memory.
+  function scLinkOpfsRoot(){
+    try{
+      if(typeof navigator === 'undefined' || !navigator.storage || typeof navigator.storage.getDirectory !== 'function') return null;
+      return navigator.storage;
+    }catch(e){ return null; }
+  }
+  async function scLinkOpfsOpen(kind){
+    var st = scLinkOpfsRoot();
+    if(!st) return null;
+    var dir = await st.getDirectory();
+    var name = kind === 'send' ? 'sidecut-link-send.zip' : 'sidecut-link-recv.zip';
+    try{ await dir.removeEntry(name); }catch(_eRm){}
+    var handle = await dir.getFileHandle(name, { create: true });
+    return { kind: kind, name: name, handle: handle, dir: dir };
+  }
+  function scLinkOpfsDrop(entry){
+    if(!entry || !entry.dir) return;
+    try{
+      var p = entry.dir.removeEntry(entry.name);
+      if(p && typeof p.catch === 'function') p.catch(function(){});
+    }catch(e){}
+  }
+  // Write JSZip's internal stream to a disk file one chunk at a time, pausing the
+  // stream until the chunk has landed. Memory holds one ~64 KB chunk, not the zip.
+  function scZipStreamToOpfs(zip, handle, onWritten){
+    return new Promise(function(resolve, reject){
+      var writable = null, written = 0, ended = false, pending = 0, failed = false, closing = false, lastTick = 0;
+      function fail(e){
+        if(failed) return;
+        failed = true;
+        try{ if(writable && typeof writable.abort === 'function'){ var a = writable.abort(); if(a && a.catch) a.catch(function(){}); } }catch(_eA){}
+        reject(e || new Error('Could not write the backup file.'));
+      }
+      function finish(){
+        if(failed || closing) return;
+        closing = true;
+        try{
+          Promise.resolve(writable.close()).then(function(){ resolve(written); }, fail);
+        }catch(e){ fail(e); }
+      }
+      function pump(){
+        if(failed || closing || !ended || pending > 0) return;
+        finish();
+      }
+      try{
+        Promise.resolve(handle.createWritable()).then(function(w){
+          writable = w;
+          var stream;
+          try{
+            stream = zip.generateInternalStream({ type: 'uint8array', compression: 'STORE', streamFiles: true });
+          }catch(e){ fail(e); return; }
+          stream.on('data', function(chunk){
+            if(failed) return;
+            try{ stream.pause(); }catch(_eP){}
+            var bytes;
+            try{ bytes = (chunk && typeof chunk.slice === 'function') ? chunk.slice() : new Uint8Array(chunk || 0); }
+            catch(e){ fail(e); return; }
+            pending++;
+            var wp;
+            try{ wp = writable.write(bytes); }catch(e){ fail(e); return; }
+            Promise.resolve(wp).then(function(){
+              pending--;
+              written += bytes.byteLength || 0;
+              if(written > 0 && onWritten && Date.now() - lastTick > 400){
+                lastTick = Date.now();
+                try{ onWritten(written); }catch(_eO){}
+              }
+              if(pending <= 0){
+                if(ended) pump();
+                else { try{ stream.resume(); }catch(_eR){} }
+              }
+            }, fail);
+          });
+          stream.on('end', function(){ ended = true; pump(); });
+          stream.on('error', fail);
+          try{ stream.resume(); }catch(e){ fail(e); }
+        }, fail);
+      }catch(e){ fail(e); }
+    });
+  }
+  function scLinkCleanup(){
+    try{ scLinkHoldEnd(); }catch(_eHc){}
+    var sink = scLink.sink; scLink.sink = null;
+    if(sink){
+      try{
+        var a = (sink.writable && typeof sink.writable.abort === 'function') ? sink.writable.abort() : null;
+        if(a && typeof a.catch === 'function') a.catch(function(){});
+      }catch(_eCw){}
+      if(typeof scLinkOpfsDrop === 'function') scLinkOpfsDrop(sink.entry);
+    }
+    if(scLink.sendEntry){
+      if(typeof scLinkOpfsDrop === 'function') scLinkOpfsDrop(scLink.sendEntry);
+      scLink.sendEntry = null;
+    }
+    scLink.recvChain = null; scLink.relaySeen = null; scLink.relayBytes = 0;
+    try{ if(typeof window !== 'undefined') window.__scLinkPacking = false; }catch(_eWp){}
+  }
+  async function scLinkRecvSinkOpen(expect, name){
+    scLink.expect = Number(expect) || 0;
+    scLink.name = name || 'sidecut-library.zip';
+    scLink.got = [];
+    scLink.gotSize = 0;
+    scLink.relayChunks = null;
+    scLink.relaySeen = {};
+    scLink.relayBytes = 0;
+    var entry = null;
+    if(typeof scLinkOpfsOpen === 'function'){
+      try{ entry = await scLinkOpfsOpen('recv'); }catch(_eRo){ entry = null; }
+    }
+    if(entry){
+      try{
+        var writable = await entry.handle.createWritable();
+        scLink.sink = { entry: entry, writable: writable, written: 0 };
+      }catch(_eRw){
+        scLink.sink = null;
+        if(typeof scLinkOpfsDrop === 'function') scLinkOpfsDrop(entry);
+      }
+    }
+    if(!scLink.sink) scLink.relayChunks = [];
+  }
+  async function scLinkRecvSinkFinish(){
+    var sink = scLink.sink;
+    if(!sink) return null;
+    scLink.sink = null;
+    var entry = sink.entry;
+    try{
+      await sink.writable.close();
+    }catch(e){
+      if(typeof scLinkOpfsDrop === 'function') scLinkOpfsDrop(entry);
+      throw new Error('Could not finish writing the backup: ' + scLinkErr(e));
+    }
+    var file = null;
+    try{ file = await entry.handle.getFile(); }
+    catch(e){
+      if(typeof scLinkOpfsDrop === 'function') scLinkOpfsDrop(entry);
+      throw new Error('Could not read the received backup: ' + scLinkErr(e));
+    }
+    if(typeof scLinkOpfsDrop === 'function') scLinkOpfsDrop(entry);
+    if(!file || !file.size) throw new Error('The received backup is empty.');
+    return file;
+  }
+  function scLinkQueueMessage(data){
+    var gen = scLink.gen, d = data;
+    if(!scLink.recvChain) scLink.recvChain = Promise.resolve();
+    scLink.recvChain = scLink.recvChain.then(function(){
+      return scLinkRecvMessageSink(d, gen);
+    }).catch(function(e){
+      if(scLink.gen === gen && !scLink.finished && !scLink.importing) scLinkFail('recv', 'Could not save the incoming backup: ' + scLinkErr(e));
+    });
+  }
+  async function scLinkRecvMessageSink(data, gen){
+    if(!scLinkIs(gen) || scLink.finished || scLink.importing) return;
+    if(typeof data === 'string'){
+      var msg = null; try{ msg = JSON.parse(data); }catch(e){ return; }
+      if(!msg) return;
+      if(msg.t === 'begin'){
+        var exp = Number(msg.size) || 0;
+        if(!exp || exp > 2147483648) throw new Error('The backup size is not valid.');
+        await scLinkRecvSinkOpen(exp, msg.name || 'sidecut-library.zip');
+        if(!scLinkIs(gen)) return;
+        scLinkSetStatus('recv', 'Receiving… 0 B of ' + scLinkFmt(scLink.expect) + ' (0%)');
+        scLinkSetBar('recv', 0);
+      } else if(msg.t === 'done'){
+        await scLinkFinishReceive();
+      }
+      return;
+    }
+    var ab = null;
+    if(data instanceof ArrayBuffer) ab = data;
+    else if(data && data.buffer instanceof ArrayBuffer && typeof data.byteLength === 'number'){
+      ab = data.buffer.slice(data.byteOffset || 0, (data.byteOffset || 0) + data.byteLength);
+    }
+    if(!ab) return;
+    var bytes = new Uint8Array(ab);
+    if(scLink.sink){
+      await scLink.sink.writable.write(bytes);
+      scLink.sink.written = (scLink.sink.written || 0) + bytes.byteLength;
+      scLink.gotSize = scLink.sink.written;
+    } else {
+      scLink.got.push(bytes);
+      scLink.gotSize = (scLink.gotSize || 0) + bytes.byteLength;
+    }
+    scLinkSetBar('recv', scLink.expect ? scLink.gotSize / scLink.expect : 0);
+    if(Date.now() - (scLink._rTick || 0) > 300){
+      scLink._rTick = Date.now();
+      var pct = scLink.expect ? Math.round(scLink.gotSize / scLink.expect * 100) : 0;
+      scLinkSetStatus('recv', 'Receiving… ' + scLinkFmt(scLink.gotSize) + ' of ' + scLinkFmt(scLink.expect) + ' (' + pct + '%)');
+    }
+  }
+  async function scLinkRelaySinkChunk(b, payload, gen, ackTopic){
+    if(!scLinkIs(gen) || scLink.finished || scLink.importing) return;
+    if(!payload || payload.length < 5 || payload[0] !== 1) return;
+    var idx = ((payload[1] << 24) >>> 0) + (payload[2] << 16) + (payload[3] << 8) + payload[4];
+    if(!scLink.relaySeen) scLink.relaySeen = {};
+    var fresh = !scLink.relaySeen[idx];
+    if(fresh){
+      scLink.relaySeen[idx] = 1;
+      scLink.relayGot = (scLink.relayGot || 0) + 1;
+      var body = payload.slice(5);
+      scLink.relayBytes = (scLink.relayBytes || 0) + body.length;
+      if(scLink.sink){
+        await scLink.sink.writable.write({ type: 'write', position: idx * SC_LINK_CHUNK, data: body });
+        scLink.sink.written = (scLink.sink.written || 0) + body.length;
+        scLink.gotSize = Math.max(scLink.gotSize || 0, scLink.sink.written);
+      } else {
+        if(!scLink.relayChunks) scLink.relayChunks = [];
+        scLink.relayChunks[idx] = body;
+        scLink.got = scLink.relayChunks;
+        scLink.gotSize = scLink.relayBytes;
+      }
+    }
+    try{ b.client.publish(ackTopic, String(idx)); }catch(e){}
+    if(!scLinkIs(gen) || scLink.finished || scLink.importing) return;
+    var bytes = scLink.relayBytes || 0;
+    if(fresh){
+      scLinkSetBar('recv', scLink.expect ? bytes / scLink.expect : 0);
+      if(Date.now() - (scLink._rTick || 0) > 400){
+        scLink._rTick = Date.now();
+        var pct = scLink.expect ? Math.round(bytes / scLink.expect * 100) : 0;
+        scLinkSetStatus('recv', 'Receiving over the relay… ' + scLinkFmt(bytes) + ' of ' + scLinkFmt(scLink.expect) + ' (' + pct + '%)');
+      }
+    }
+    if(scLink.relayTotal && scLink.relayGot >= scLink.relayTotal && bytes >= scLink.expect){
+      scLinkFinishReceive();
+    }
+  }
   function scLinkReset(silent){
     scLink.gen++;
     scLink.canceled = true;
+    if(typeof scLinkCleanup === 'function') scLinkCleanup();
     scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
     try{ if(scLink.stopPoll) scLink.stopPoll(); }catch(e){}
     scLink.stopPoll = null;
@@ -12435,6 +12822,8 @@ function getApiHeaders() {
     scLink.got = []; scLink.gotSize = 0; scLink.expect = 0; scLink.sent = 0; scLink.total = 0;
     scLink.relayChunks = null; scLink.relayGot = 0; scLink.relayTotal = 0;
     scLink.sigPending = null; scLink.name = '';
+    scLink.pct = 0; scLink.statusText = ''; scLink.activeRole = ''; scLink.packing = false;
+    scLink.useSink = false; scLink.endedAt = 0; scLink.endedOk = true; scLink.endedRole = ''; scLink.endedText = ''; scLink.doneSeen = false;
     scLinkSetActive('send', false);
     scLinkSetActive('recv', false);
     if(!silent){
@@ -12443,9 +12832,12 @@ function getApiHeaders() {
     }
   }
   function scLinkFail(which, text){
+    var msg = text || 'Something went wrong. Try again.';
+    var role = which === 'send' ? 'send' : 'recv';
     scLinkReset(true);
     scLinkSetBar(which, 0);
-    scLinkSetStatus(which, text || 'Something went wrong. Try again.');
+    scLinkSetStatus(which, msg);
+    if(typeof scLinkEnded === 'function') scLinkEnded(false, role, msg);
   }
   function scLinkCancel(which){
     var code = scLink.code, role = scLink.role;
@@ -12495,6 +12887,8 @@ function getApiHeaders() {
     var code = scLinkMakeCode();
     var gen = scLink.gen;
     scLink.role = 'host'; scLink.code = code; scLink.canceled = false;
+    scLink.useSink = false;
+    if(typeof scLinkHoldStart === 'function') scLinkHoldStart();
     var url = scLinkUrl(code);
     var out = $('linkOut'); if(out) out.value = url;
     var codeShow = $('linkCodeShow'); if(codeShow) codeShow.textContent = code;
@@ -12639,21 +13033,25 @@ function getApiHeaders() {
         scLinkSetBar('send', scLink.total ? scLink.sent / scLink.total : 0);
         if(Date.now() - (scLink._tick || 0) > 400){
           scLink._tick = Date.now();
-          scLinkSetStatus('send', 'Sending over the relay… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total));
+          scLinkSetStatus('send', 'Sending over the relay… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total) + ' (' + Math.round(scLink.total ? scLink.sent / scLink.total * 100 : 0) + '%)');
         }
       }
       if(!scLinkIs(gen)) return;
       scLink.finished = true;
       scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
       scLinkSetBar('send', 1);
-      scLinkSetStatus('send', 'Sent ' + scLinkFmt(scLink.total) + '. The other device is importing it now.');
+      var _okMsgR = 'Sent ' + scLinkFmt(scLink.total) + '. The other device is importing it now.';
+      scLinkSetStatus('send', _okMsgR);
       toast('Sent your library — the other device is importing it now.', 5000);
       scLinkSetActive('send', false);
       scLink.role = null;
+      if(typeof scLinkEnded === 'function') scLinkEnded(true, 'send', _okMsgR);
       var doneGen = gen;
+      var doneEntryR = scLink.sendEntry; scLink.sendEntry = null;
       setTimeout(function(){
         if(scLink.gen !== doneGen) return;
         scLinkBrokersClose();
+        if(doneEntryR && typeof scLinkOpfsDrop === 'function') scLinkOpfsDrop(doneEntryR);
       }, 2500);
     }catch(e){
       if(!scLinkIs(gen)) return;
@@ -12698,7 +13096,7 @@ function getApiHeaders() {
         scLinkSetBar('send', scLink.total ? scLink.sent / scLink.total : 0);
         if(Date.now() - (scLink._tick || 0) > 300){
           scLink._tick = Date.now();
-          scLinkSetStatus('send', 'Sending… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total));
+          scLinkSetStatus('send', 'Sending… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total) + ' (' + Math.round(scLink.total ? scLink.sent / scLink.total * 100 : 0) + '%)');
         }
       }
       if(blob.stream){
@@ -12731,17 +13129,21 @@ function getApiHeaders() {
       scLink.finished = true;
       scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
       scLinkSetBar('send', 1);
-      scLinkSetStatus('send', 'Sent ' + scLinkFmt(scLink.total) + '. The other device is importing it now.');
+      var _okMsgD = 'Sent ' + scLinkFmt(scLink.total) + '. The other device is importing it now.';
+      scLinkSetStatus('send', _okMsgD);
       toast('Sent your library — the other device is importing it now.', 5000);
       scLinkSetActive('send', false);
       scLink.role = null;
+      if(typeof scLinkEnded === 'function') scLinkEnded(true, 'send', _okMsgD);
       var doneGen = gen;
+      var doneEntryD = scLink.sendEntry; scLink.sendEntry = null;
       setTimeout(function(){
         if(scLink.gen !== doneGen) return;
         try{ if(scLink.dc) scLink.dc.close(); }catch(e){}
         try{ if(scLink.pc) scLink.pc.close(); }catch(e){}
         scLink.dc = null; scLink.pc = null;
         scLinkBrokersClose();
+        if(doneEntryD && typeof scLinkOpfsDrop === 'function') scLinkOpfsDrop(doneEntryD);
       }, 2500);
     }catch(e){
       if(scLinkIs(gen) && !scLink.finished) scLinkOnDirectUnavailable('send');
@@ -12749,6 +13151,7 @@ function getApiHeaders() {
   }
 
   function scLinkRecvMessage(data){
+    if(scLink.useSink && typeof scLinkQueueMessage === 'function'){ scLinkQueueMessage(data); return; }
     if(typeof data === 'string'){
       var msg = null; try{ msg = JSON.parse(data); }catch(e){ return; }
       if(!msg) return;
@@ -12776,7 +13179,7 @@ function getApiHeaders() {
     scLinkSetBar('recv', scLink.expect ? scLink.gotSize / scLink.expect : 0);
     if(Date.now() - (scLink._rTick || 0) > 300){
       scLink._rTick = Date.now();
-      scLinkSetStatus('recv', 'Receiving… ' + scLinkFmt(scLink.gotSize) + ' of ' + scLinkFmt(scLink.expect));
+      scLinkSetStatus('recv', 'Receiving… ' + scLinkFmt(scLink.gotSize) + ' of ' + scLinkFmt(scLink.expect) + ' (' + (scLink.expect ? Math.round(scLink.gotSize / scLink.expect * 100) : 0) + '%)');
     }
   }
 
@@ -12793,19 +13196,29 @@ function getApiHeaders() {
       try{ if(scLink.stopPoll) scLink.stopPoll(); }catch(e){}
       scLink.stopPoll = null;
       scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
-      scLinkSetBar('recv', 1);
-      scLinkSetStatus('recv', 'Applying your data…');
-      var blob = new Blob(scLink.got, { type: 'application/zip' });
-      var file = blob;
-      try{ if(typeof File === 'function') file = new File([blob], name || 'sidecut-library.zip', { type: 'application/zip' }); }catch(e){}
+      scLinkSetBar('recv', 0.99);
+      scLinkSetStatus('recv', 'Applying your data… 99%');
+      var file = null;
+      if(typeof scLinkRecvSinkFinish === 'function'){
+        file = await scLinkRecvSinkFinish();
+        if(scLink.gen !== gen) return;
+      }
+      if(!file){
+        var blob = new Blob(scLink.got, { type: 'application/zip' });
+        file = blob;
+        try{ if(typeof File === 'function') file = new File([blob], name || 'sidecut-library.zip', { type: 'application/zip' }); }catch(e){}
+      }
       scLink.got = []; scLink.gotSize = 0; scLink.relayChunks = null;
       await importLibrary(file);
       if(scLink.gen !== gen) return;
       scLink.finished = true;
-      scLinkSetStatus('recv', 'Done — ' + scLinkFmt(size) + ' received and imported.');
+      var okMsg = 'Done — ' + scLinkFmt(size) + ' received and imported.';
+      scLinkSetBar('recv', 1);
+      scLinkSetStatus('recv', okMsg);
       toast('SideCut Link complete — your data is on this device.', 5000);
       scLinkSetActive('recv', false);
       scLink.role = null;
+      if(typeof scLinkEnded === 'function') scLinkEnded(true, 'recv', okMsg);
       setTimeout(function(){
         if(scLink.gen !== gen) return;
         try{ if(scLink.dc) scLink.dc.close(); }catch(e){}
@@ -12848,14 +13261,35 @@ function getApiHeaders() {
               scLink.expect = Number(msg.size) || 0;
               if(!scLink.expect || scLink.expect > 2147483648) return;
               scLink.name = msg.name || 'sidecut-library.zip';
-              scLink.relayChunks = [];
+              scLink.relayChunks = null;
               scLink.relayGot = 0;
+              scLink.relaySeen = {};
+              scLink.relayBytes = 0;
               scLink.relayTotal = Math.ceil(scLink.expect / SC_LINK_CHUNK);
-              scLinkSetStatus('recv', 'Direct link blocked — receiving over the relay…');
+              scLinkSetStatus('recv', 'Direct link blocked — receiving over the relay… 0%');
               scLinkSetBar('recv', 0);
+              if(scLink.useSink && typeof scLinkRecvSinkOpen === 'function'){
+                var _rbGen = gen;
+                scLink.recvChain = (scLink.recvChain || Promise.resolve()).then(function(){
+                  return scLinkRecvSinkOpen(scLink.expect, scLink.name);
+                }).catch(function(e){
+                  if(scLink.gen === _rbGen && !scLink.finished) scLinkFail('recv', 'Could not save the incoming backup: ' + scLinkErr(e));
+                });
+              } else {
+                scLink.relayChunks = [];
+              }
               return;
             }
             if(first !== 1 || payload.length < 5) return;
+            if(scLink.useSink && typeof scLinkRelaySinkChunk === 'function'){
+              var _pl = payload;
+              scLink.recvChain = (scLink.recvChain || Promise.resolve()).then(function(){
+                return scLinkRelaySinkChunk(b, _pl, gen, ackTopic);
+              }).catch(function(e){
+                if(scLink.gen === gen && !scLink.finished && !scLink.importing) scLinkFail('recv', 'Could not save the incoming backup: ' + scLinkErr(e));
+              });
+              return;
+            }
             if(!scLink.relayChunks) return;
             var idx = ((payload[1] << 24) >>> 0) + (payload[2] << 16) + (payload[3] << 8) + payload[4];
             var fresh = false;
@@ -12866,13 +13300,13 @@ function getApiHeaders() {
             }
             try{ b.client.publish(ackTopic, String(idx)); }catch(e){}
             if(!fresh) return;
-            var bytes = 0, ci;
-            for(ci = 0; ci < scLink.relayChunks.length; ci++){ if(scLink.relayChunks[ci]) bytes += scLink.relayChunks[ci].length; }
+            scLink.relayBytes = (scLink.relayBytes || 0) + scLink.relayChunks[idx].length;
+            var bytes = scLink.relayBytes;
             scLink.gotSize = bytes;
             scLinkSetBar('recv', scLink.expect ? bytes / scLink.expect : 0);
             if(Date.now() - (scLink._rTick || 0) > 400){
               scLink._rTick = Date.now();
-              scLinkSetStatus('recv', 'Receiving over the relay… ' + scLinkFmt(bytes) + ' of ' + scLinkFmt(scLink.expect));
+              scLinkSetStatus('recv', 'Receiving over the relay… ' + scLinkFmt(bytes) + ' of ' + scLinkFmt(scLink.expect) + ' (' + Math.round(scLink.expect ? bytes / scLink.expect * 100 : 0) + '%)');
             }
             if(scLink.relayTotal && scLink.relayGot >= scLink.relayTotal && bytes >= scLink.expect){
               scLink.got = scLink.relayChunks;
@@ -12899,6 +13333,8 @@ function getApiHeaders() {
     }
     var gen = scLink.gen;
     scLink.role = 'join'; scLink.code = code; scLink.canceled = false;
+    scLink.useSink = (typeof scLinkOpfsRoot === 'function') && !!scLinkOpfsRoot();
+    if(typeof scLinkHoldStart === 'function') scLinkHoldStart();
     scLinkSetActive('recv', true);
     scLinkSetStatus('recv', 'Connecting to the other SideCut…');
     scLinkSetBar('recv', 0);
@@ -12979,6 +13415,7 @@ function getApiHeaders() {
       var inp = $('linkIn');
       if(inp && !inp.value && scLink.code && scLink.role === 'join') inp.value = scLinkUrl(scLink.code);
     }catch(e){}
+    try{ if(typeof scLinkRefreshUI === 'function') scLinkRefreshUI(); }catch(_eLu){}
   }
   function scLinkPaneInit(){
     renderLinkPane();
@@ -13047,6 +13484,77 @@ function getApiHeaders() {
     on('linkBackupBtn', 'click', function(e){ e.preventDefault(); if(typeof exportLibrary === 'function') exportLibrary(); });
     on('linkRestoreBtn', 'click', function(e){ e.preventDefault(); var inp = $('importLibInput'); if(inp) inp.click(); });
   })();
+
+  // 95.4 - the settings tab strip is usable with a mouse on a computer: the wheel
+  // scrolls it sideways, click-drag pans it, and Left/Right move it when focused.
+  function scSettingsStripWire(strip){
+    if(!strip || strip.__scStripWired) return;
+    strip.__scStripWired = true;
+    try{ strip.setAttribute('tabindex', '0'); strip.setAttribute('aria-label', 'Settings tabs, scroll sideways'); }catch(_eSa){}
+    strip.addEventListener('wheel', function(e){
+      if(e.ctrlKey || e.metaKey) return;
+      var d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if(!d) return;
+      var max = Math.max(0, strip.scrollWidth - strip.clientWidth);
+      if(max <= 0) return;
+      var want = Math.max(0, Math.min(max, strip.scrollLeft + d));
+      if(want === strip.scrollLeft) return;
+      e.preventDefault();
+      strip.scrollLeft = want;
+    }, { passive: false });
+    var down = false, dragged = false, startX = 0, startLeft = 0, pid = null;
+    strip.addEventListener('pointerdown', function(e){
+      if(e.pointerType === 'touch') return;
+      if(e.button !== undefined && e.button !== 0) return;
+      if(e.target && e.target.closest && e.target.closest('input,textarea,select')) return;
+      down = true; dragged = false; startX = e.clientX; startLeft = strip.scrollLeft; pid = e.pointerId;
+    });
+    strip.addEventListener('pointermove', function(e){
+      if(!down) return;
+      var dx = e.clientX - startX;
+      if(!dragged){
+        if(Math.abs(dx) < 5) return;
+        dragged = true;
+        try{ strip.classList.add('sc-dragging'); }catch(_eD){}
+        try{ if(pid !== null && strip.setPointerCapture) strip.setPointerCapture(pid); }catch(_eC){}
+      }
+      var max = Math.max(0, strip.scrollWidth - strip.clientWidth);
+      strip.scrollLeft = Math.max(0, Math.min(max, startLeft - dx));
+      if(e.cancelable) e.preventDefault();
+    });
+    function endDrag(e){
+      if(!down) return;
+      down = false;
+      try{ strip.classList.remove('sc-dragging'); }catch(_eR){}
+      try{ if(pid !== null && strip.releasePointerCapture) strip.releasePointerCapture(pid); }catch(_eRc){}
+      if(dragged){
+        strip.__scStripDraggedAt = Date.now();
+        if(e && e.cancelable && e.type === 'pointerup') e.preventDefault();
+      }
+      pid = null;
+    }
+    strip.addEventListener('pointerup', endDrag);
+    strip.addEventListener('pointercancel', endDrag);
+    strip.addEventListener('pointerleave', function(e){ if(down && dragged) endDrag(e); });
+    strip.addEventListener('click', function(e){
+      if(strip.__scStripDraggedAt && Date.now() - strip.__scStripDraggedAt < 350){
+        e.preventDefault(); e.stopPropagation();
+        strip.__scStripDraggedAt = 0;
+      }
+    }, true);
+    strip.addEventListener('keydown', function(e){
+      if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      var step = Math.max(80, Math.round(strip.clientWidth * 0.45));
+      var max = Math.max(0, strip.scrollWidth - strip.clientWidth);
+      if(!max) return;
+      e.preventDefault();
+      strip.scrollLeft = Math.max(0, Math.min(max, strip.scrollLeft + (e.key === 'ArrowRight' ? step : -step)));
+    });
+  }
+  try{
+    var _scStripEl = $('settingsTabStrip');
+    if(_scStripEl) scSettingsStripWire(_scStripEl);
+  }catch(_eStripWire){}
 
   function showSettingsTab(tab){
     // Refresh / Playback / Equalizer were folded into the More tab. 70.1.3 took
@@ -29108,7 +29616,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '95.3.0';
+  const APP_VERSION = '95.4.0';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -29792,6 +30300,13 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+  { version: '95.4.0', date: 'December 29, 2026', title: 'SideCut Link no longer crashes, shows its progress in Link and Home, and Settings tabs scroll on a computer', items: [
+      'SideCut Link no longer runs out of memory in the middle of a transfer. On a phone that can keep files on disk, the backup is packed and saved to a private file one piece at a time instead of all at once inside the app, so a big library does not close the app.',
+      'A SideCut Link transfer now has a progress card at the top of Settings > Link and on Home. It shows the percent, the status, and a full-width bar that grows as the transfer moves.',
+      'You can close Settings while a transfer runs. The transfer keeps going, and the same progress card stays on Home until it finishes.',
+      'Settings tabs now scroll sideways with a mouse on a computer. The tab row has a visible scrollbar, the wheel scrolls it, click-drag pans it, and the Left and Right keys move it when the row has focus.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
   { version: '95.3.0', date: 'December 28, 2026', title: 'The music video plays the whole film instead of stopping at about a minute', items: [
       'A music video no longer stops about a minute in. When a copy of the video is cut short, or its sound copy runs out early, the tab moves to the same video\u2019s whole copy instead, or to the next upload of the song that has the whole film, and keeps playing from the same second.',
       'If the picture stops moving forward because the site stopped serving that copy, the tab treats that size as failed and lands on the sharpest size that plays the whole video, instead of sitting still.',
@@ -35972,6 +36487,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }catch(_se){}
   }
   function refreshExportNotif(){
+    // 95.4 - packing for SideCut Link is not a file export: do not raise the export
+    // notification or badge and do not draw the export card over the Link card.
+    if(window.__scLinkPacking){
+      try{ renderHomeExportPopup(); }catch(_eLp){}
+      return;
+    }
     updateNotifBadge();
     scExportNotify();
     if($('notifBackdrop') && $('notifBackdrop').style.display === 'flex') renderNotifPanel();
@@ -35992,9 +36513,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
 
     // Gather every active (or freshly-finished) background task.
     const tasks = [];
-    if(exportState.active || (exportState.finishedAt && !exportState.seen)){
+    if(!window.__scLinkPacking && (exportState.active || (exportState.finishedAt && !exportState.seen))){
       tasks.push(buildHomeExportCard());
     }
+    // 95.4 - the SideCut Link card: progress while a transfer runs, then its result.
+    try{ const _linkCard = buildHomeLinkCard(); if(_linkCard) tasks.push(_linkCard); }catch(_eLinkCard){}
     if(window.coverFetchState && window.coverFetchState.active){
       const s = window.coverFetchState;
       const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
@@ -36109,6 +36632,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
         const which = card.dataset.dismiss;
         try{
           if(which === 'export'){ exportState.seen = true; exportState.finishedAt = 0; }
+          else if(which === 'link' && typeof scLink !== 'undefined' && scLink){ scLink.doneSeen = true; scLink.endedAt = 0; }
           else if(which === 'enrich'){ enrichState.seen = true; enrichState.finishedAt = 0; }
           else if(which === 'watermark' && typeof watermarkCleanState !== 'undefined' && watermarkCleanState){
             watermarkCleanState.seen = true; watermarkCleanState.finishedAt = 0;
@@ -36127,6 +36651,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
 
     // If only freshly-finished (no active) tasks remain, auto-hide shortly.
     const anyActive = exportState.active
+      || !!((typeof scLinkActiveRole === 'function') ? scLinkActiveRole() : '')
       || (window.coverFetchState && window.coverFetchState.active)
       || (window.lyricsFetchState && window.lyricsFetchState.active)
       || enrichState.active
@@ -36139,6 +36664,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
         enrichState.seen = true;
         enrichState.finishedAt = 0;
         if(typeof pinnedCheckState !== 'undefined' && pinnedCheckState) pinnedCheckState.seen = true;
+        if(typeof scLink !== 'undefined' && scLink){ scLink.doneSeen = true; scLink.endedAt = 0; }
         const p = $('homeExportPopup'); if(p){ p.style.display = 'none'; p.innerHTML = ''; }
         updateNotifBadge();
       }, 6000);
@@ -46437,6 +46963,31 @@ function _fallbackCopy(text){
             }
           }
         }
+        // 95.4 - SideCut Link writes its zip straight to a private file on disk, one
+        // chunk at a time, so packing a big library never fills the page's memory.
+        if(opts.opfsTarget && typeof scZipStreamToOpfs === 'function'){
+          try{
+            await scZipStreamToOpfs(zip, opts.opfsTarget, function(written){
+              var _tot = exportState._compressTotalInput || exportState.totalBytes || 1;
+              exportState.compressPct = Math.min(99, Math.round((written / _tot) * 100));
+              if(Date.now() - (exportState._lastCompressTick || 0) > 400){
+                exportState._lastCompressTick = Date.now();
+                try{ if(typeof scLinkPackingTick === 'function') scLinkPackingTick(exportState.compressPct); }catch(_ePt){}
+              }
+            });
+            var _opfsFile = await opts.opfsTarget.getFile();
+            if(_opfsFile && _opfsFile.size > 0){
+              try{ _opfsFile.__scOpfs = true; }catch(_eMk){}
+              exportState.active = false;
+              exportState.phase = 'done';
+              exportState.finishedAt = Date.now();
+              return _opfsFile;
+            }
+            throw new Error('The backup file came back empty.');
+          }catch(_eOpfs){
+            console.warn('SideCut Link disk pack unavailable, using memory:', _eOpfs);
+          }
+        }
         // In-memory fallback: assemble the zip from JSZip's internal stream —
         // each emitted chunk (~64KB) becomes one part of a Blob, so NO giant
         // single in-memory buffer is ever created (generateAsync does create one,
@@ -46477,6 +47028,11 @@ function _fallbackCopy(text){
             return;
           }
           throw e;
+        }
+        // 95.4 - a Link pack that fell back to memory still hands the zip back.
+        if(opts.linkPack && !opts.returnBlob){
+          exportState.active = false; exportState.phase = 'done'; exportState.finishedAt = Date.now();
+          return blob;
         }
         // 95 - SideCut Link wants the finished zip itself, not a saved file.
         if(opts.returnBlob){
@@ -57729,6 +58285,7 @@ function _fallbackCopy(text){
     }
     // Sections
     $('homeView').classList.toggle('active', isHome);
+    if(isHome){ try{ renderHomeExportPopup(); }catch(_eHomePop){} }
     $('discoverView').classList.toggle('active', isDiscover);
     $('studioView').classList.toggle('active', isStudio);
     // Library + emptyState share visibility (emptyState shows when library is empty).

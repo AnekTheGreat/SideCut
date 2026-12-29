@@ -5,6 +5,14 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 95.4.0
+
+- SideCut Link no longer runs out of memory in the middle of a transfer. On a phone that can keep files on disk, the backup is packed and saved to a private file one piece at a time instead of all at once inside the app, so a big library does not close the app.
+- A SideCut Link transfer now has a progress card at the top of Settings > Link and on Home. It shows the percent, the status, and a full-width bar that grows as the transfer moves.
+- You can close Settings while a transfer runs. The transfer keeps going, and the same progress card stays on Home until it finishes.
+- Settings tabs now scroll sideways with a mouse on a computer. The tab row has a visible scrollbar, the wheel scrolls it, click-drag pans it, and the Left and Right keys move it when the row has focus.
+- This is the page, so it arrives over the air - no new APK is needed.
+
 ## 95.3.0
 
 - A music video no longer stops about a minute in. When a copy of the video is cut short, or its sound copy runs out early, the tab moves to the same video's whole copy instead, or to the next upload of the song that has the whole film, and keeps playing from the same second.

@@ -388,9 +388,11 @@ function settle(n) { return new Promise((r) => setTimeout(r, n || 0)); }
 
     const { atLeast } = require('./version.cjs');
     const vPage = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-    ok('the page is 95.3.0', vPage === '95.3.0', vPage);
+    // 95.4: this gate pins the 95.3.0 release facts; the page has moved on to 95.4.0, so the
+    // release itself is "95.3.0 or later" and its shell cache name is still the one it shipped.
+    ok('the page is 95.3.0 or later', atLeast(vPage, '95.3.0'), vPage);
     ok('the version is at least 95.0.0', atLeast(vPage, '95.0.0'), vPage);
-    ok('the shell cache moved to 95.3.0', sw.includes('sidecut-shell-v95.3.0'));
+    ok('the shell cache carries the 95.3.0 name or a later one', sw.includes('sidecut-shell-v95.3.0') || /sidecut-shell-v95\.(?:[4-9]|[1-9][0-9])/.test(sw));
     const noteMark = "{ version: '95.3.0', date: 'December 28, 2026'";
     ok('the release carries visible patch notes at the head',
       page.indexOf(noteMark) !== -1 && page.indexOf(noteMark) < page.indexOf("{ version: '95.2.0', date: 'December 28, 2026'"));
