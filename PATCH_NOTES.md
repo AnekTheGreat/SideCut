@@ -5,6 +5,13 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 95.5.0
+
+- SideCut Link now has a Sync both ways button. Create a sync link on one device and open it on the other: both devices send their songs, covers, playlists, albums, stats and settings to each other, and both end up with the same library.
+- Sync needs no account and no sign-in. It runs quietly: no popup or toast when it finishes.
+- A sync link sends in both directions over the same connection, and falls back to the relay in both directions when a direct connection is blocked.
+- This is the page, so it arrives over the air - no new APK is needed.
+
 ## 95.4.1
 
 - The SideCut Link progress bar now grows for the whole transfer. It moves while the backup is packed and keeps moving while the backup is sent.

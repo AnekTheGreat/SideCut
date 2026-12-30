@@ -6414,9 +6414,11 @@ html, body{ max-width:100%; overflow-x:hidden; }
         <div class="sc-link-progress-note">You can close Settings — this transfer keeps running. Follow it on Home.</div>
       </div>
       <div class="sc-link-card">
-        <div class="sc-link-title">Send from this device</div>
-        <div class="sc-link-sub">Create a link. On the other device, open Settings &rarr; Link, then paste the link or type the code.</div>
+        <div class="sc-link-title">Send or sync from this device</div>
+        <div class="sc-link-sub">Create a link to send one way, or sync both ways. On the other device, open Settings &rarr; Link, then paste the link or type the code.</div>
         <button class="sc-link-btn sc-link-primary" id="linkCreateBtn">Create link</button>
+        <button class="sc-link-btn" id="linkSyncBtn" style="margin-top:8px; border-color:var(--coral); color:var(--coral); background:none;">Sync both ways</button>
+        <div class="sc-link-sub" style="margin-top:8px; margin-bottom:0;">Sync has no account. It keeps the same songs, playlists, covers, stats and settings on both devices, and finishes quietly.</div>
         <div id="linkOutWrap" style="display:none; margin-top:10px;">
           <div class="sc-link-code"><span>Code</span><b id="linkCodeShow"></b></div>
           <input id="linkOut" class="sc-link-input" type="text" readonly onclick="this.select();">
@@ -6430,8 +6432,8 @@ html, body{ max-width:100%; overflow-x:hidden; }
         <div class="sc-link-track"><div id="linkSendBar" class="sc-link-fill"></div></div>
       </div>
       <div class="sc-link-card">
-        <div class="sc-link-title">Receive on this device</div>
-        <div class="sc-link-sub">Paste the link from the other device, or type its 6-character code.</div>
+        <div class="sc-link-title">Receive or sync on this device</div>
+        <div class="sc-link-sub">Paste the link from the other device, or type its 6-character code. A sync link syncs both ways automatically.</div>
         <input id="linkIn" class="sc-link-input" type="text" placeholder="Paste a SideCut link or code" autocomplete="off" spellcheck="false" autocapitalize="characters">
         <button class="sc-link-btn sc-link-primary" id="linkReceiveBtn">Receive here</button>
         <button class="sc-link-btn sc-link-cancel" id="linkRecvCancelBtn" style="display:none;">Cancel</button>
@@ -12113,7 +12115,7 @@ function getApiHeaders() {
   var SC_LINK_ACK_WAIT_MS = 2500;
   var SC_LINK_ACK_TRIES = 6;
   var scLink = { gen: 0, role: null, code: '', canceled: false, finished: false, importing: false, connected: false,
-    answered: false, mode: '', relayStarted: false,
+    answered: false, mode: '', relayStarted: false, sync: false, syncStage: '', relayRecvActive: false,
     sent: 0, total: 0, got: [], gotSize: 0, expect: 0, name: '',
     pc: null, dc: null, brokers: [], timer: null, directTimer: null, repubTimer: null,
     stopPoll: null, sigPending: null, relayChunks: null, relayGot: 0, relayTotal: 0,
@@ -12186,7 +12188,9 @@ function getApiHeaders() {
   function scLinkSetActive(which, active){
     if(which === 'send'){
       var cbtn = $('linkCreateBtn');
-      if(cbtn){ cbtn.disabled = !!active; cbtn.textContent = active ? 'Link ready' : 'Create link'; }
+      if(cbtn){ cbtn.disabled = !!active; cbtn.textContent = (active && !scLink.sync) ? 'Link ready' : 'Create link'; }
+      var sbtn = $('linkSyncBtn');
+      if(sbtn){ sbtn.disabled = !!active; sbtn.textContent = (active && scLink.sync) ? 'Sync ready' : 'Sync both ways'; }
       var ow = $('linkOutWrap');
       if(ow) ow.style.display = active ? '' : 'none';
       var cancel = $('linkCancelBtn');
@@ -12502,10 +12506,13 @@ function getApiHeaders() {
   // the same state, and both are painted by scLinkRefreshUI().
   function scLinkActiveRole(){
     try{
+      if(scLink.finished) return '';
+      if(scLink.sync && scLink.syncStage === 'host-recv') return 'recv';
+      if(scLink.sync && scLink.syncStage === 'join-send') return 'send';
       if(scLink.packing) return 'send';
       if(scLink.importing) return 'recv';
-      if(scLink.role === 'host') return scLink.finished ? '' : 'send';
-      if(scLink.role === 'join') return scLink.finished ? '' : 'recv';
+      if(scLink.role === 'host') return 'send';
+      if(scLink.role === 'join') return 'recv';
     }catch(e){}
     return '';
   }
@@ -12537,7 +12544,7 @@ function getApiHeaders() {
         pane.style.display = role ? '' : 'none';
         if(role){
           var t = $('linkProgressTitle'), p = $('linkProgressPct'), s = $('linkProgressText'), b = $('linkProgressBar');
-          if(t) t.textContent = role === 'send' ? 'Sending your library' : 'Receiving your library';
+          if(t) t.textContent = scLink.sync ? 'Syncing both devices' : (role === 'send' ? 'Sending your library' : 'Receiving your library');
           if(p) p.textContent = pct + '%';
           if(s) s.textContent = txt || (role === 'send' ? 'Starting…' : 'Connecting…');
           if(b) b.style.width = pct + '%';
@@ -12560,13 +12567,13 @@ function getApiHeaders() {
       var role = (typeof scLinkActiveRole === 'function') ? scLinkActiveRole() : '';
       if(role){
         var pct = Math.max(0, Math.min(100, Math.round((Number(scLink.pct) || 0) * 100)));
-        var txt = scLink.statusText || (role === 'send' ? 'Packing your library…' : 'Connecting…');
+        var txt = scLink.statusText || (scLink.sync ? 'Syncing both devices…' : (role === 'send' ? 'Packing your library…' : 'Connecting…'));
         return `
         <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
-          <span style="font-size:18px;">${role === 'send' ? '📤' : '📥'}</span>
+          <span style="font-size:18px;">${scLink.sync ? '🔄' : (role === 'send' ? '📤' : '📥')}</span>
           <div style="flex:1; min-width:0;">
             <div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px;">
-              <div style="font-weight:600; font-size:13.5px; color:var(--coral);">${role === 'send' ? 'SideCut Link — sending your library' : 'SideCut Link — receiving your library'}</div>
+              <div style="font-weight:600; font-size:13.5px; color:var(--coral);">${scLink.sync ? 'SideCut Link — syncing both devices' : (role === 'send' ? 'SideCut Link — sending your library' : 'SideCut Link — receiving your library')}</div>
               <div style="font-weight:800; font-size:13px; color:var(--coral); flex-shrink:0; font-variant-numeric:tabular-nums;">${pct}%</div>
             </div>
             <div style="font-size:11.5px; color:var(--ink-dim);">${esc(txt)}</div>
@@ -12836,6 +12843,7 @@ function getApiHeaders() {
     scLink.role = null; scLink.code = '';
     scLink.finished = false; scLink.importing = false; scLink.connected = false;
     scLink.answered = false; scLink.mode = ''; scLink.relayStarted = false;
+    scLink.sync = false; scLink.syncStage = ''; scLink.relayRecvActive = false;
     scLink.got = []; scLink.gotSize = 0; scLink.expect = 0; scLink.sent = 0; scLink.total = 0;
     scLink.relayChunks = null; scLink.relayGot = 0; scLink.relayTotal = 0;
     scLink.sigPending = null; scLink.name = '';
@@ -12852,10 +12860,11 @@ function getApiHeaders() {
   function scLinkFail(which, text){
     var msg = text || 'Something went wrong. Try again.';
     var role = which === 'send' ? 'send' : 'recv';
+    var wasSync = !!scLink.sync;
     scLinkReset(true);
     scLinkSetBar(which, 0);
     scLinkSetStatus(which, msg);
-    if(typeof scLinkEnded === 'function') scLinkEnded(false, role, msg);
+    if(!wasSync && typeof scLinkEnded === 'function') scLinkEnded(false, role, msg);
   }
   function scLinkCancel(which){
     var code = scLink.code, role = scLink.role;
@@ -12879,8 +12888,23 @@ function getApiHeaders() {
   // The direct data channel could not be opened (or dropped). The host moves the whole
   // backup over the relay instead; the receiver waits for it on the data topic.
   function scLinkOnDirectUnavailable(which){
+    if(scLink.importing) return;
     if(scLink.role === 'host'){
-      if(scLink.relayStarted || scLink.finished) return;
+      if(scLink.finished) return;
+      if(scLink.sync && scLink.syncStage === 'host-recv'){
+        if(scLink.relayStarted) return;
+        scLink.relayStarted = true;
+        scLink.mode = 'relay'; scLink.connected = false;
+        scLinkClearTimer(); scLinkClearDirect(); scLinkStopRepublish();
+        try{ if(scLink.dc){ scLink.dc.onopen = null; scLink.dc.onmessage = null; scLink.dc.onclose = null; scLink.dc.onerror = null; scLink.dc.close(); } }catch(e){}
+        try{ if(scLink.pc){ scLink.pc.onconnectionstatechange = null; scLink.pc.ondatachannel = null; scLink.pc.close(); } }catch(e){}
+        scLink.dc = null; scLink.pc = null;
+        scLink.relayRecvActive = false;
+        scLinkSetStatus('recv', 'Direct link closed — waiting for the relay…');
+        scLinkRelayReceiveStart(scLink.gen, { reverse: true });
+        return;
+      }
+      if(scLink.relayStarted) return;
       if(!scLink.answered){ scLinkFail('send', 'The link closed before the transfer finished.'); return; }
       scLink.relayStarted = true;
       scLink.mode = 'relay';
@@ -12892,11 +12916,12 @@ function getApiHeaders() {
       scLinkRelaySend(scLink.gen);
     } else {
       if(scLink.mode === 'relay' || scLink.finished || scLink.importing) return;
+      if(scLink.sync && scLink.syncStage === 'join-send') return;
       scLinkSetStatus('recv', 'Direct link blocked — waiting for the relay…');
     }
   }
 
-  async function scLinkCreate(){
+  async function scLinkCreate(syncMode){
     scLinkReset(false);
     if(typeof RTCPeerConnection === 'undefined' || typeof WebSocket === 'undefined'){
       scLinkSetStatus('send', 'This device cannot open a link. Use a backup file below.');
@@ -12905,13 +12930,15 @@ function getApiHeaders() {
     var code = scLinkMakeCode();
     var gen = scLink.gen;
     scLink.role = 'host'; scLink.code = code; scLink.canceled = false;
-    scLink.useSink = false;
+    scLink.sync = !!syncMode;
+    scLink.syncStage = '';
+    scLink.useSink = scLink.sync ? ((typeof scLinkOpfsRoot === 'function') && !!scLinkOpfsRoot()) : false;
     if(typeof scLinkHoldStart === 'function') scLinkHoldStart();
     var url = scLinkUrl(code);
     var out = $('linkOut'); if(out) out.value = url;
     var codeShow = $('linkCodeShow'); if(codeShow) codeShow.textContent = code;
     scLinkSetActive('send', true);
-    scLinkSetStatus('send', 'Link ready — open it on the other device.');
+    scLinkSetStatus('send', scLink.sync ? 'Sync ready — open it on the other device.' : 'Link ready — open it on the other device.');
     scLinkSetBar('send', 0);
     scLinkArmTimer('send', gen, 'No other device opened this link. Create a new link and try again.');
     try{
@@ -12922,8 +12949,13 @@ function getApiHeaders() {
         if(!scLinkIs(gen)) return;
         scLink.connected = true; scLink.mode = 'direct';
         scLinkClearTimer(); scLinkClearDirect(); scLinkStopRepublish();
-        scLinkSetStatus('send', 'Connected — packing your library…');
-        scLinkSendAll(dc, gen);
+        scLinkSetStatus('send', scLink.sync ? 'Connected — syncing both devices…' : 'Connected — packing your library…');
+        if(scLink.sync) scLinkSyncHostDirect(dc, gen);
+        else scLinkSendAll(dc, gen);
+      };
+      dc.onmessage = function(e){
+        if(!scLinkIs(gen)) return;
+        if(scLink.sync) scLinkRecvMessage(e.data);
       };
       dc.onclose = function(){
         if(!scLinkIs(gen) || scLink.finished) return;
@@ -12942,7 +12974,7 @@ function getApiHeaders() {
       if(!scLinkIs(gen)) return;
       await scLinkWaitIce(pc);
       if(!scLinkIs(gen)) return;
-      var offerObj = { from: 'host', to: code, t: 'offer', sdp: pc.localDescription.sdp };
+      var offerObj = { from: 'host', to: code, t: 'offer', sdp: pc.localDescription.sdp, sync: !!scLink.sync };
       scLink.sigPending = { dir: 'h2j', obj: offerObj, group: 'offer-' + code };
       scLinkBusOpen(gen, function(b){ if(scLinkIs(gen) && !scLink.answered) scLinkSignalPublish('h2j', offerObj, 'offer-' + code); });
       scLink.stopPoll = scLinkSignalListen('j2h', async function(msg){
@@ -12979,92 +13011,116 @@ function getApiHeaders() {
     }
   }
 
-  // The whole backup over the relay: one 64 KB chunk at a time, each one acknowledged
-  // by the receiver before the next is sent. The chunk goes on whichever broker is up.
+  // 95.5 - move one packed backup over the relay in one direction. The caller
+  // decides what happens after the last chunk (finish, or wait for the return leg).
+  async function scLinkRelaySendBlob(gen, blob, opts){
+    opts = opts || {};
+    var reverse = !!opts.reverse;
+    var dataTopic = scLinkTopic(scLink.code, reverse ? 'data-r' : 'data');
+    var ackTopic = scLinkTopic(scLink.code, reverse ? 'ack-r' : 'ack');
+    var beginType = reverse ? 'rbegin2' : 'rbegin';
+    var total = blob && blob.size;
+    if(!total) throw new Error('Your library is empty.');
+    var label = opts.label || (reverse ? 'Syncing the other way over the relay…' : (scLink.sync ? 'Syncing over the relay…' : 'Sending over the relay…'));
+    scLink.total = total; scLink.sent = 0;
+    scLinkSetStatus('send', label);
+    scLinkSetBar('send', SC_LINK_PACK_SPAN);
+    scLink._tick = 0; scLink._barTick = 0; scLink._paintTick = 0;
+    var waiters = {};
+    var list = scLink.brokers || [];
+    for(var i = 0; i < list.length; i++){
+      (function(b){
+        if(!b.client) return;
+        try{
+          b.client.subscribe(ackTopic, function(payload){
+            if(!scLinkIs(gen) || scLink.finished) return;
+            var idx = parseInt(scLinkDecode(payload), 10);
+            if(isNaN(idx)) return;
+            if(waiters[idx]){ var w = waiters[idx]; delete waiters[idx]; w(true); }
+          });
+        }catch(e){}
+      })(list[i]);
+    }
+    function pickPrimary(){
+      var l = scLink.brokers || [];
+      for(var k = 0; k < l.length; k++){
+        if(l[k] && l[k].ready && l[k].client && l[k].client.isOpen()) return l[k];
+      }
+      return null;
+    }
+    function publishOn(b, topic, payload){
+      return !!(b && b.ready && b.client && b.client.isOpen() && b.client.publish(topic, payload));
+    }
+    function publishBegin(primary){
+      return publishOn(primary, dataTopic, JSON.stringify({ from: reverse ? 'join' : 'host', to: scLink.code, t: beginType, size: total, name: 'sidecut-library.zip' }));
+    }
+    var primary = pickPrimary();
+    if(!primary) throw new Error('The link relay is not connected.');
+    publishBegin(primary);
+    var totalChunks = Math.ceil(total / SC_LINK_CHUNK);
+    for(var idx = 0; idx < totalChunks; idx++){
+      if(!scLinkIs(gen)) return 0;
+      var from = idx * SC_LINK_CHUNK;
+      var chunk = new Uint8Array(await blob.slice(from, Math.min(total, from + SC_LINK_CHUNK)).arrayBuffer());
+      var msgBuf = new Uint8Array(5 + chunk.length);
+      msgBuf[0] = 1;
+      msgBuf[1] = (idx >>> 24) & 255; msgBuf[2] = (idx >>> 16) & 255; msgBuf[3] = (idx >>> 8) & 255; msgBuf[4] = idx & 255;
+      msgBuf.set(chunk, 5);
+      var acked = false, tries = 0;
+      while(!acked && tries < SC_LINK_ACK_TRIES){
+        if(!scLinkIs(gen)) return 0;
+        primary = (primary && primary.ready && primary.client && primary.client.isOpen()) ? primary : pickPrimary();
+        if(!primary) throw new Error('The link relay is not connected.');
+        if(idx === 0 && tries > 0) publishBegin(primary);
+        var waitForAck = new Promise(function(resolve){ waiters[idx] = resolve; });
+        var sentOk = publishOn(primary, dataTopic, msgBuf);
+        if(sentOk){
+          acked = await Promise.race([
+            waitForAck,
+            scLinkSleep(SC_LINK_ACK_WAIT_MS).then(function(){ return false; })
+          ]);
+        }
+        if(!acked){ delete waiters[idx]; tries++; }
+      }
+      if(!acked) throw new Error('The other device stopped taking data.');
+      scLink.sent = Math.min(total, from + chunk.length);
+      var nowR = Date.now();
+      if(nowR - (scLink._barTick || 0) > 80){
+        scLink._barTick = nowR;
+        scLinkSetBar('send', scLinkSendBarFrac(scLink.total ? scLink.sent / scLink.total : 0));
+      }
+      if(nowR - (scLink._tick || 0) > 400){
+        scLink._tick = nowR;
+        scLinkSetStatus('send', label + ' ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total));
+      }
+      if(nowR - (scLink._paintTick || 0) > 80){
+        scLink._paintTick = nowR;
+        if(typeof scLinkYieldFrame === 'function') await scLinkYieldFrame();
+      }
+    }
+    return total;
+  }
+
   async function scLinkRelaySend(gen){
     if(!scLinkIs(gen) || scLink.finished) return;
-    var dataTopic = scLinkTopic(scLink.code, 'data');
-    var ackTopic = scLinkTopic(scLink.code, 'ack');
-    var waiters = {};
     var blob;
     try{ blob = await scBuildLinkBackupBlob(); }
-    catch(e){ if(scLinkIs(gen)) scLinkFail('send', 'Could not pack your library: ' + scLinkErr(e)); return; }
+    catch(e){ if(scLinkIs(gen)) scLinkFail('send', (scLink.sync ? 'Could not sync your library: ' : 'Could not pack your library: ') + scLinkErr(e)); return; }
     if(!scLinkIs(gen)) return;
     try{
-      var total = blob.size;
-      if(!total) throw new Error('Your library is empty.');
-      scLink.total = total; scLink.sent = 0;
-      scLinkSetStatus('send', 'Direct link blocked — sending over the relay…');
-      scLinkSetBar('send', SC_LINK_PACK_SPAN);
-      scLink._tick = 0; scLink._barTick = 0; scLink._paintTick = 0;
-      var list = scLink.brokers || [];
-      for(var i = 0; i < list.length; i++){
-        (function(b){
-          if(!b.client) return;
-          try{
-            b.client.subscribe(ackTopic, function(payload){
-              if(!scLinkIs(gen) || scLink.finished) return;
-              var idx = parseInt(scLinkDecode(payload), 10);
-              if(isNaN(idx)) return;
-              if(waiters[idx]){ var w = waiters[idx]; delete waiters[idx]; w(true); }
-            });
-          }catch(e){}
-        })(list[i]);
-      }
-      function pickPrimary(){
-        var l = scLink.brokers || [];
-        for(var k = 0; k < l.length; k++){
-          if(l[k] && l[k].ready && l[k].client && l[k].client.isOpen()) return l[k];
-        }
-        return null;
-      }
-      function publishOn(b, topic, payload){
-        return !!(b && b.ready && b.client && b.client.isOpen() && b.client.publish(topic, payload));
-      }
-      var primary = pickPrimary();
-      if(!primary) throw new Error('The link relay is not connected.');
-      publishOn(primary, dataTopic, JSON.stringify({ from: 'host', to: scLink.code, t: 'rbegin', size: total, name: 'sidecut-library.zip' }));
-      var totalChunks = Math.ceil(total / SC_LINK_CHUNK);
-      for(var idx = 0; idx < totalChunks; idx++){
-        if(!scLinkIs(gen)) return;
-        var from = idx * SC_LINK_CHUNK;
-        var chunk = new Uint8Array(await blob.slice(from, Math.min(total, from + SC_LINK_CHUNK)).arrayBuffer());
-        var msgBuf = new Uint8Array(5 + chunk.length);
-        msgBuf[0] = 1;
-        msgBuf[1] = (idx >>> 24) & 255; msgBuf[2] = (idx >>> 16) & 255; msgBuf[3] = (idx >>> 8) & 255; msgBuf[4] = idx & 255;
-        msgBuf.set(chunk, 5);
-        var acked = false, tries = 0;
-        while(!acked && tries < SC_LINK_ACK_TRIES){
-          if(!scLinkIs(gen)) return;
-          primary = (primary && primary.ready && primary.client && primary.client.isOpen()) ? primary : pickPrimary();
-          if(!primary) throw new Error('The link relay is not connected.');
-          var waitForAck = new Promise(function(resolve){ waiters[idx] = resolve; });
-          var sentOk = publishOn(primary, dataTopic, msgBuf);
-          if(sentOk){
-            acked = await Promise.race([
-              waitForAck,
-              scLinkSleep(SC_LINK_ACK_WAIT_MS).then(function(){ return false; })
-            ]);
-          }
-          if(!acked){ delete waiters[idx]; tries++; }
-        }
-        if(!acked) throw new Error('The other device stopped taking data.');
-        scLink.sent = Math.min(total, from + chunk.length);
-        var nowR = Date.now();
-        if(nowR - (scLink._barTick || 0) > 80){
-          scLink._barTick = nowR;
-          scLinkSetBar('send', scLinkSendBarFrac(scLink.total ? scLink.sent / scLink.total : 0));
-        }
-        if(nowR - (scLink._tick || 0) > 400){
-          scLink._tick = nowR;
-          scLinkSetStatus('send', 'Sending over the relay… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total));
-        }
-        if(nowR - (scLink._paintTick || 0) > 80){
-          scLink._paintTick = nowR;
-          if(typeof scLinkYieldFrame === 'function') await scLinkYieldFrame();
-        }
-      }
+      await scLinkRelaySendBlob(gen, blob, {
+        reverse: false,
+        label: scLink.sync ? 'Syncing over the relay…' : 'Sending over the relay…'
+      });
       if(!scLinkIs(gen)) return;
+      if(scLink.sync && scLink.role === 'host'){
+        scLink.syncStage = 'host-recv';
+        scLink.relayRecvActive = false;
+        scLinkSetStatus('recv', 'Waiting for the other device to sync back…');
+        scLinkSetBar('recv', 0);
+        scLinkRelayReceiveStart(gen, { reverse: true });
+        return;
+      }
       scLink.finished = true;
       scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
       scLinkSetBar('send', 1);
@@ -13084,7 +13140,8 @@ function getApiHeaders() {
     }catch(e){
       if(!scLinkIs(gen)) return;
       try{ scLinkSignalPublish('h2j', { from: 'host', to: scLink.code, t: 'fail', reason: scLinkErr(e) }, 'fail-' + scLink.code + '-' + Date.now()); }catch(_eF){}
-      scLinkFail('send', 'Could not send: ' + scLinkErr(e));
+      if(scLink.sync) scLinkFail('send', 'Could not sync: ' + scLinkErr(e));
+      else scLinkFail('send', 'Could not send: ' + scLinkErr(e));
     }
   }
 
@@ -13104,6 +13161,66 @@ function getApiHeaders() {
     dc.send(u8.slice().buffer);
   }
 
+  async function scLinkStreamBlobOverDc(dc, blob, gen, opts){
+    opts = opts || {};
+    if(!scLinkIs(gen)) return 0;
+    if(dc.readyState !== 'open') throw new Error('The link closed.');
+    var label = opts.label || (scLink.sync ? 'Syncing your library…' : 'Sending…');
+    scLink.total = blob.size; scLink.sent = 0;
+    dc.send(JSON.stringify({ t: 'begin', size: blob.size, name: 'sidecut-library.zip' }));
+    scLinkSetStatus('send', label + ' ' + scLinkFmt(0) + ' of ' + scLinkFmt(blob.size));
+    scLinkSetBar('send', SC_LINK_PACK_SPAN);
+    scLink._tick = 0; scLink._barTick = 0; scLink._paintTick = 0;
+    var CHUNK = 16384;
+    function tickProgress(force){
+      var nowP = Date.now();
+      if(!force && nowP - (scLink._barTick || 0) < 80) return;
+      scLink._barTick = nowP;
+      scLinkSetBar('send', scLinkSendBarFrac(scLink.total ? scLink.sent / scLink.total : 0));
+      if(force || nowP - (scLink._tick || 0) > 300){
+        scLink._tick = nowP;
+        scLinkSetStatus('send', label + ' ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total));
+      }
+    }
+    async function paceSend(){
+      if(!scLinkCanPaint()) return;
+      var nowY = Date.now();
+      if(nowY - (scLink._paintTick || 0) < 80) return;
+      scLink._paintTick = nowY;
+      await scLinkYieldFrame();
+    }
+    if(blob.stream){
+      var reader = blob.stream().getReader();
+      for(;;){
+        if(!scLinkIs(gen)) return 0;
+        var step = await reader.read();
+        if(step.done) break;
+        if(!scLinkIs(gen)) return 0;
+        var val = step.value;
+        for(var o = 0; o < val.length; o += CHUNK){
+          if(!scLinkIs(gen)) return 0;
+          var piece = val.subarray(o, Math.min(val.length, o + CHUNK));
+          await scLinkSendPiece(dc, piece, gen);
+          scLink.sent += piece.byteLength;
+          tickProgress();
+          await paceSend();
+        }
+      }
+    } else {
+      for(var off = 0; off < blob.size; off += CHUNK){
+        if(!scLinkIs(gen)) return 0;
+        var buf = new Uint8Array(await blob.slice(off, Math.min(blob.size, off + CHUNK)).arrayBuffer());
+        await scLinkSendPiece(dc, buf, gen);
+        scLink.sent += buf.byteLength;
+        tickProgress();
+        await paceSend();
+      }
+    }
+    if(!scLinkIs(gen)) return 0;
+    dc.send(JSON.stringify({ t: 'done' }));
+    return blob.size;
+  }
+
   async function scLinkSendAll(dc, gen){
     if(!scLinkIs(gen)) return;
     scLinkSetStatus('send', 'Connected — packing your library…');
@@ -13115,59 +13232,8 @@ function getApiHeaders() {
     }
     if(!scLinkIs(gen)) return;
     try{
-      if(dc.readyState !== 'open') throw new Error('The link closed.');
-      scLink.total = blob.size; scLink.sent = 0;
-      dc.send(JSON.stringify({ t: 'begin', size: blob.size, name: 'sidecut-library.zip' }));
-      scLinkSetStatus('send', 'Sending… ' + scLinkFmt(0) + ' of ' + scLinkFmt(blob.size));
-      scLinkSetBar('send', SC_LINK_PACK_SPAN);
-      scLink._tick = 0; scLink._barTick = 0; scLink._paintTick = 0;
-      var CHUNK = 16384;
-      function tickProgress(force){
-        var nowP = Date.now();
-        if(!force && nowP - (scLink._barTick || 0) < 80) return;
-        scLink._barTick = nowP;
-        scLinkSetBar('send', scLinkSendBarFrac(scLink.total ? scLink.sent / scLink.total : 0));
-        if(force || nowP - (scLink._tick || 0) > 300){
-          scLink._tick = nowP;
-          scLinkSetStatus('send', 'Sending… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total));
-        }
-      }
-      async function paceSend(){
-        if(!scLinkCanPaint()) return;
-        var nowY = Date.now();
-        if(nowY - (scLink._paintTick || 0) < 80) return;
-        scLink._paintTick = nowY;
-        await scLinkYieldFrame();
-      }
-      if(blob.stream){
-        var reader = blob.stream().getReader();
-        for(;;){
-          if(!scLinkIs(gen)) return;
-          var step = await reader.read();
-          if(step.done) break;
-          if(!scLinkIs(gen)) return;
-          var val = step.value;
-          for(var o = 0; o < val.length; o += CHUNK){
-            if(!scLinkIs(gen)) return;
-            var piece = val.subarray(o, Math.min(val.length, o + CHUNK));
-            await scLinkSendPiece(dc, piece, gen);
-            scLink.sent += piece.byteLength;
-            tickProgress();
-            await paceSend();
-          }
-        }
-      } else {
-        for(var off = 0; off < blob.size; off += CHUNK){
-          if(!scLinkIs(gen)) return;
-          var buf = new Uint8Array(await blob.slice(off, Math.min(blob.size, off + CHUNK)).arrayBuffer());
-          await scLinkSendPiece(dc, buf, gen);
-          scLink.sent += buf.byteLength;
-          tickProgress();
-          await paceSend();
-        }
-      }
+      await scLinkStreamBlobOverDc(dc, blob, gen, { label: 'Sending…' });
       if(!scLinkIs(gen)) return;
-      dc.send(JSON.stringify({ t: 'done' }));
       scLink.finished = true;
       scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
       scLinkSetBar('send', 1);
@@ -13190,6 +13256,99 @@ function getApiHeaders() {
     }catch(e){
       if(scLinkIs(gen) && !scLink.finished) scLinkOnDirectUnavailable('send');
     }
+  }
+
+  // 95.5 - two-way direct sync: send this device's library, then wait for the
+  // other device's library on the same data channel.
+  async function scLinkSyncHostDirect(dc, gen){
+    if(!scLinkIs(gen)) return;
+    scLink.syncStage = 'host-send';
+    scLinkSetStatus('send', 'Connected — packing your library to sync…');
+    var blob;
+    try{ blob = await scBuildLinkBackupBlob(); }
+    catch(e){ if(scLinkIs(gen)) scLinkFail('send', 'Could not sync your library: ' + scLinkErr(e)); return; }
+    if(!scLinkIs(gen)) return;
+    try{
+      await scLinkStreamBlobOverDc(dc, blob, gen, { label: 'Syncing your library…' });
+      if(!scLinkIs(gen)) return;
+      scLink.syncStage = 'host-recv';
+      scLinkSetStatus('recv', 'Waiting for the other device to sync back…');
+      scLinkSetBar('recv', 0);
+    }catch(e){
+      if(scLinkIs(gen) && !scLink.finished && scLink.mode !== 'relay') scLinkOnDirectUnavailable('send');
+      else if(scLinkIs(gen)) scLinkFail('send', 'Could not sync: ' + scLinkErr(e));
+    }
+  }
+
+  // 95.5 - the joining device finished importing the host's library; send its
+  // merged library back over the same connection, or the reverse relay topics.
+  async function scLinkSyncSendBack(gen){
+    if(!scLinkIs(gen) || scLink.finished) return;
+    scLink.syncStage = 'join-send';
+    if(scLink.mode === 'relay'){
+      try{
+        var rblob = await scBuildLinkBackupBlob();
+        if(!scLinkIs(gen)) return;
+        await scLinkRelaySendBlob(gen, rblob, { reverse: true, label: 'Syncing the other way over the relay…' });
+        if(!scLinkIs(gen)) return;
+        scLinkFinishSyncQuiet('send', gen);
+      }catch(e){ if(scLinkIs(gen)) scLinkFail('send', 'Could not sync: ' + scLinkErr(e)); }
+      return;
+    }
+    var dc = scLink.dc;
+    try{
+      if(!dc || dc.readyState !== 'open') throw new Error('The link closed.');
+      scLinkSetStatus('send', 'Sending your library back to sync…');
+      var blob = await scBuildLinkBackupBlob();
+      if(!scLinkIs(gen)) return;
+      if(!scLink.dc || !dc || dc.readyState !== 'open') throw new Error('The link closed.');
+      await scLinkStreamBlobOverDc(dc, blob, gen, { label: 'Syncing your library back…' });
+      if(!scLinkIs(gen)) return;
+      scLinkFinishSyncQuiet('send', gen);
+    }catch(e){
+      if(!scLinkIs(gen) || scLink.finished) return;
+      if(scLink.mode === 'relay'){ scLinkFail('send', 'Could not sync: ' + scLinkErr(e)); return; }
+      try{
+        if(dc){ dc.onclose = null; dc.onerror = null; try{ dc.close(); }catch(_eC){} }
+      }catch(_eD){}
+      try{ if(scLink.pc){ scLink.pc.onconnectionstatechange = null; scLink.pc.close(); } }catch(_eP){}
+      scLink.dc = null; scLink.pc = null; scLink.connected = false; scLink.mode = 'relay';
+      try{
+        var rb = await scBuildLinkBackupBlob();
+        if(!scLinkIs(gen)) return;
+        await scLinkRelaySendBlob(gen, rb, { reverse: true, label: 'Syncing the other way over the relay…' });
+        if(!scLinkIs(gen)) return;
+        scLinkFinishSyncQuiet('send', gen);
+      }catch(e2){ if(scLinkIs(gen)) scLinkFail('send', 'Could not sync: ' + scLinkErr(e2)); }
+    }
+  }
+
+  // 95.5 - end a sync quietly: no toast and no Home result card.
+  function scLinkFinishSyncQuiet(which, gen){
+    if(scLink.gen !== gen) return;
+    scLink.finished = true;
+    scLink.syncStage = '';
+    scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
+    try{ if(scLink.stopPoll) scLink.stopPoll(); }catch(e){}
+    scLink.stopPoll = null;
+    scLinkSetActive('send', false);
+    scLinkSetActive('recv', false);
+    scLinkSetBar(which, 1);
+    var msg = 'Synced — both devices now match.';
+    scLink.sync = false;
+    scLink.role = null;
+    scLinkSetStatus(which === 'send' ? 'send' : 'recv', msg);
+    try{ scLinkRefreshUI(); }catch(e){}
+    var doneGen = gen;
+    var doneEntry = scLink.sendEntry; scLink.sendEntry = null;
+    setTimeout(function(){
+      if(scLink.gen !== doneGen) return;
+      try{ if(scLink.dc){ scLink.dc.onopen = null; scLink.dc.onmessage = null; scLink.dc.onclose = null; scLink.dc.onerror = null; scLink.dc.close(); } }catch(e){}
+      try{ if(scLink.pc){ scLink.pc.onconnectionstatechange = null; scLink.pc.ondatachannel = null; scLink.pc.close(); } }catch(e){}
+      scLink.dc = null; scLink.pc = null;
+      scLinkBrokersClose();
+      if(doneEntry && typeof scLinkOpfsDrop === 'function') scLinkOpfsDrop(doneEntry);
+    }, 1500);
   }
 
   function scLinkRecvMessage(data){
@@ -13230,6 +13389,7 @@ function getApiHeaders() {
     var gen = scLink.gen;
     var size = scLink.gotSize, expect = scLink.expect, name = scLink.name;
     scLink.importing = true;
+    var syncSendBack = false;
     try{
       if(!size) throw new Error('Nothing arrived.');
       if(expect && size !== expect){
@@ -13239,7 +13399,7 @@ function getApiHeaders() {
       scLink.stopPoll = null;
       scLinkClearTimer(); scLinkStopRepublish(); scLinkClearDirect();
       scLinkSetBar('recv', 0.99);
-      scLinkSetStatus('recv', 'Applying your data… 99%');
+      scLinkSetStatus('recv', scLink.sync ? 'Syncing — applying the other device’s data… 99%' : 'Applying your data… 99%');
       var file = null;
       if(typeof scLinkRecvSinkFinish === 'function'){
         file = await scLinkRecvSinkFinish();
@@ -13251,8 +13411,22 @@ function getApiHeaders() {
         try{ if(typeof File === 'function') file = new File([blob], name || 'sidecut-library.zip', { type: 'application/zip' }); }catch(e){}
       }
       scLink.got = []; scLink.gotSize = 0; scLink.relayChunks = null;
-      await importLibrary(file);
+      if(scLink.sync) await importLibrary(file, null, { quiet: true });
+      else await importLibrary(file);
       if(scLink.gen !== gen) return;
+      // 95.5 - sync first leg: the joining device now has the union; send it back.
+      if(scLink.sync && scLink.role === 'join' && scLink.syncStage !== 'join-sent'){
+        syncSendBack = true;
+        scLink.syncStage = 'join-recv-done';
+        scLinkSetBar('recv', 1);
+        scLinkSetStatus('recv', 'Synced one way — sending your library back…');
+        return;
+      }
+      if(scLink.sync){
+        scLink.importing = false;
+        scLinkFinishSyncQuiet('recv', gen);
+        return;
+      }
       scLink.finished = true;
       var okMsg = 'Done — ' + scLinkFmt(size) + ' received and imported.';
       scLinkSetBar('recv', 1);
@@ -13269,18 +13443,26 @@ function getApiHeaders() {
         scLinkBrokersClose();
       }, 1500);
     }catch(e){
-      if(scLink.gen === gen) scLinkFail('recv', 'Could not receive: ' + scLinkErr(e));
+      if(scLink.gen === gen){
+        if(scLink.sync) scLinkFail('recv', 'Could not sync: ' + scLinkErr(e));
+        else scLinkFail('recv', 'Could not receive: ' + scLinkErr(e));
+      }
     }finally{
       scLink.importing = false;
+      if(syncSendBack && scLink.gen === gen) setTimeout(function(){ scLinkSyncSendBack(gen); }, 0);
     }
   }
 
-  // The receiver's side of the relay: text JSON {t:'rbegin'} starts a run, then each
-  // binary chunk has five header bytes and its index. Every chunk is acknowledged on
-  // the broker it arrived on; the run ends when every byte is in.
-  function scLinkRelayReceiveStart(gen){
-    var dataTopic = scLinkTopic(scLink.code, 'data');
-    var ackTopic = scLinkTopic(scLink.code, 'ack');
+  function scLinkRelayReceiveStart(gen, opts){
+    opts = opts || {};
+    var reverse = !!opts.reverse;
+    var dataTopic = scLinkTopic(scLink.code, reverse ? 'data-r' : 'data');
+    var ackTopic = scLinkTopic(scLink.code, reverse ? 'ack-r' : 'ack');
+    var beginType = reverse ? 'rbegin2' : 'rbegin';
+    var startLabel = scLink.sync
+      ? (reverse ? 'Syncing the other way over the relay…' : 'Syncing over the relay…')
+      : 'Direct link blocked — receiving over the relay…';
+    var recvLabel = scLink.sync ? 'Syncing over the relay…' : 'Receiving over the relay…';
     var list = scLink.brokers || [];
     for(var i = 0; i < list.length; i++){
       (function(b){
@@ -13293,8 +13475,9 @@ function getApiHeaders() {
             if(first === 123){
               var msg = null;
               try{ msg = JSON.parse(scLinkDecode(payload)); }catch(e){ return; }
-              if(!msg || msg.t !== 'rbegin') return;
-              if(scLink.mode === 'relay') return;
+              if(!msg || msg.t !== beginType) return;
+              if(scLink.relayRecvActive) return;
+              scLink.relayRecvActive = true;
               scLink.mode = 'relay';
               scLinkClearTimer(); scLinkStopRepublish();
               try{ if(scLink.pc){ scLink.pc.onconnectionstatechange = null; scLink.pc.ondatachannel = null; scLink.pc.close(); } }catch(e){}
@@ -13308,7 +13491,7 @@ function getApiHeaders() {
               scLink.relaySeen = {};
               scLink.relayBytes = 0;
               scLink.relayTotal = Math.ceil(scLink.expect / SC_LINK_CHUNK);
-              scLinkSetStatus('recv', 'Direct link blocked — receiving over the relay… 0%');
+              scLinkSetStatus('recv', startLabel + ' 0%');
               scLinkSetBar('recv', 0);
               if(scLink.useSink && typeof scLinkRecvSinkOpen === 'function'){
                 var _rbGen = gen;
@@ -13348,7 +13531,7 @@ function getApiHeaders() {
             scLinkSetBar('recv', scLink.expect ? bytes / scLink.expect : 0);
             if(Date.now() - (scLink._rTick || 0) > 400){
               scLink._rTick = Date.now();
-              scLinkSetStatus('recv', 'Receiving over the relay… ' + scLinkFmt(bytes) + ' of ' + scLinkFmt(scLink.expect) + ' (' + Math.round(scLink.expect ? bytes / scLink.expect * 100 : 0) + '%)');
+              scLinkSetStatus('recv', recvLabel + ' ' + scLinkFmt(bytes) + ' of ' + scLinkFmt(scLink.expect) + ' (' + Math.round(scLink.expect ? bytes / scLink.expect * 100 : 0) + '%)');
             }
             if(scLink.relayTotal && scLink.relayGot >= scLink.relayTotal && bytes >= scLink.expect){
               scLink.got = scLink.relayChunks;
@@ -13391,12 +13574,14 @@ function getApiHeaders() {
           scLink.connected = true;
           if(scLink.mode !== 'relay') scLink.mode = 'direct';
           scLinkClearTimer(); scLinkStopRepublish();
-          scLinkSetStatus('recv', 'Connected — receiving…');
+          if(scLink.sync) scLink.syncStage = 'join-recv';
+          scLinkSetStatus('recv', scLink.sync ? 'Connected — syncing both devices…' : 'Connected — receiving…');
         };
         dc.onmessage = function(e){ if(!scLinkIs(gen)) return; scLinkRecvMessage(e.data); };
         dc.onclose = function(){
           if(!scLinkIs(gen) || scLink.finished || scLink.importing) return;
           if(scLink.mode === 'relay') return;
+          if(scLink.sync && scLink.syncStage === 'join-send'){ scLink.connected = false; return; }
           scLink.connected = false;
           scLinkSetStatus('recv', 'Direct link closed — waiting for the relay…');
           scLinkArmTimer('recv', gen, 'The other device stopped sending. Try again.');
@@ -13404,6 +13589,7 @@ function getApiHeaders() {
         dc.onerror = function(){
           if(!scLinkIs(gen) || scLink.finished || scLink.importing) return;
           if(scLink.mode === 'relay') return;
+          if(scLink.sync && scLink.syncStage === 'join-send'){ scLink.connected = false; return; }
           scLink.connected = false;
           scLinkSetStatus('recv', 'Direct link closed — waiting for the relay…');
           scLinkArmTimer('recv', gen, 'The other device stopped sending. Try again.');
@@ -13426,6 +13612,11 @@ function getApiHeaders() {
         if(msg.t === 'fail'){ scLinkFail('recv', 'The other device could not send: ' + (msg.reason || 'it stopped.')); return; }
         if(msg.t !== 'offer' || !msg.sdp || answered) return;
         answered = true; scLink.answered = true;
+        if(msg.sync){
+          scLink.sync = true;
+          scLink.syncStage = 'join-recv';
+          scLink.useSink = (typeof scLinkOpfsRoot === 'function') && !!scLinkOpfsRoot();
+        }
         try{
           await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
           if(!scLinkIs(gen)) return;
@@ -13503,6 +13694,7 @@ function getApiHeaders() {
   (function scLinkWire(){
     function on(id, ev, fn){ var el = $(id); if(el) el.addEventListener(ev, fn); }
     on('linkCreateBtn', 'click', function(e){ e.preventDefault(); scLinkCreate(); });
+    on('linkSyncBtn', 'click', function(e){ e.preventDefault(); scLinkCreate(true); });
     on('linkReceiveBtn', 'click', function(e){ e.preventDefault(); scLinkReceive($('linkIn') ? $('linkIn').value : ''); });
     on('linkCancelBtn', 'click', function(e){ e.preventDefault(); scLinkCancel('send'); });
     on('linkRecvCancelBtn', 'click', function(e){ e.preventDefault(); scLinkCancel('recv'); });
@@ -13519,7 +13711,7 @@ function getApiHeaders() {
       var v = ($('linkOut') && $('linkOut').value) || '';
       if(!v) return;
       try{
-        if(navigator.share){ await navigator.share({ title: 'SideCut Link', text: 'SideCut Link - open Settings > Link in SideCut on your other device and paste this link or its code: ' + v }); return; }
+        if(navigator.share){ await navigator.share({ title: scLink.sync ? 'SideCut Sync' : 'SideCut Link', text: (scLink.sync ? 'SideCut Sync - ' : 'SideCut Link - ') + 'open Settings > Link in SideCut on your other device and paste this link or its code: ' + v }); return; }
       }catch(_e){}
       try{ if(typeof copyTextToClipboard === 'function') copyTextToClipboard(v); else await navigator.clipboard.writeText(v); toast('Link copied — paste it on the other device.', 3000); }catch(_e2){}
     });
@@ -29658,7 +29850,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '95.4.1';
+  const APP_VERSION = '95.5.0';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -30342,6 +30534,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+  { version: '95.5.0', date: 'December 30, 2026', title: 'SideCut Sync keeps two devices the same without an account', items: [
+      'SideCut Link now has a Sync both ways button. Create a sync link on one device and open it on the other: both devices send their songs, covers, playlists, albums, stats and settings to each other, and both end up with the same library.',
+      'Sync needs no account and no sign-in. It runs quietly: no popup or toast when it finishes.',
+      'A sync link sends in both directions over the same connection, and falls back to the relay in both directions when a direct connection is blocked.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
   { version: '95.4.1', date: 'December 30, 2026', title: 'SideCut Link shows the progress bar moving for the whole transfer', items: [
       'The SideCut Link progress bar now grows for the whole transfer. It moves while the backup is packed and keeps moving while the backup is sent.',
       'A fast device-to-device transfer now lets the screen draw between chunks, so the bar and percent no longer stay at 0% and jump straight to the finish.',
@@ -47339,11 +47537,12 @@ function _fallbackCopy(text){
     });
   }
 
-  async function importLibrary(file, targetPlaylist){
+  async function importLibrary(file, targetPlaylist, opts){
     // Imports use the built-in streaming zip reader first, which needs no JSZip
     // and no network — so we don't gate on JSZip here. Only the JSZip fallback does.
+    var quiet = !!(opts && opts.quiet);
     if(window.__scMark) __scMark(targetPlaylist ? 'importing a zip into a playlist' : 'importing a backup zip');
-    toast(targetPlaylist ? `Importing into "${targetPlaylist}"…` : 'Importing library…', 3000);
+    if(!quiet) toast(targetPlaylist ? `Importing into "${targetPlaylist}"…` : 'Importing library…', 3000);
     try{
       // Open the .zip with the lowest-memory reader available. JSZip.loadAsync
       // reads the WHOLE file into one ArrayBuffer (OOMs on big libraries —
@@ -47430,7 +47629,9 @@ function _fallbackCopy(text){
       }
       if(!usingStream){
         if(typeof JSZip === 'undefined'){
-          toast(streamErrMsg ? ('Could not open that zip: ' + streamErrMsg) : 'Import tool failed to load — check your connection and reload.', 6000);
+          var _noZipMsg = streamErrMsg ? ('Could not open that zip: ' + streamErrMsg) : 'Import tool failed to load — check your connection and reload.';
+          if(quiet) throw new Error(_noZipMsg);
+          toast(_noZipMsg, 6000);
           return;
         }
         // No hard size cap — let JSZip try and catch OOM naturally if it happens.
@@ -47438,7 +47639,9 @@ function _fallbackCopy(text){
         try{ jsz = await JSZip.loadAsync(file); }
         catch(zipErr){
           const _zm = (zipErr && zipErr.message) || String(zipErr);
-          toast(/allocat|memory/i.test(_zm) ? 'This zip is too large for this device\'s memory — try a smaller backup.' : 'Could not open that zip: ' + _zm, 6000);
+          const _zmMsg = /allocat|memory/i.test(_zm) ? 'This zip is too large for this device\'s memory — try a smaller backup.' : 'Could not open that zip: ' + _zm;
+          if(quiet) throw new Error(_zmMsg);
+          toast(_zmMsg, 6000);
           return;
         }
         allZipNames = Object.keys(jsz.files || {}).filter(k => jsz.files[k] && !jsz.files[k].dir);
@@ -47514,6 +47717,7 @@ function _fallbackCopy(text){
       if(!manifest){
         const audioEntries = allZipNames.filter(n => AUDIO_ENTRY_RE.test(normZipName(n)));
         if(!audioEntries.length){
+          if(quiet) throw new Error('That does not look like a SideCut library file.');
           toast('That doesn\'t look like a SideCut library file.', 6000);
           return;
         }
@@ -48272,14 +48476,19 @@ function _fallbackCopy(text){
           }
         });
       } else {
-        navigate('library');
+        if(!quiet) navigate('library');
         renderTabs();
         renderList();
-        const withPlays = (manifest.tracks || []).filter(m => m.playCount > 0).length;
-        toast(`Imported ${count} track${count===1?'':'s'}${withPlays ? ' (' + withPlays + ' with play history)' : ''}${upgradedCount ? ' — ' + upgradedCount + ' updated' : ''}${recoveredManifest ? ' — names read from the song tags' : ''}${targetPlaylist ? ` into "${targetPlaylist}"` : ''}${manifest.settings ? ' + all settings' : ''}`);
+        if(quiet){
+          try{ if(typeof renderHome === 'function') renderHome(); }catch(_eQuietHome){}
+        } else {
+          const withPlays = (manifest.tracks || []).filter(m => m.playCount > 0).length;
+          toast(`Imported ${count} track${count===1?'':'s'}${withPlays ? ' (' + withPlays + ' with play history)' : ''}${upgradedCount ? ' — ' + upgradedCount + ' updated' : ''}${recoveredManifest ? ' — names read from the song tags' : ''}${targetPlaylist ? ` into "${targetPlaylist}"` : ''}${manifest.settings ? ' + all settings' : ''}`);
+        }
       }
     }catch(e){
       console.error(e);
+      if(quiet) throw e;
       toast('Import failed: ' + (e.message || 'is that a valid SideCut .zip?'));
     }
   }
