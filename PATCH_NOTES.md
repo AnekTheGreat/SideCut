@@ -5,6 +5,13 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 95.4.1
+
+- The SideCut Link progress bar now grows for the whole transfer. It moves while the backup is packed and keeps moving while the backup is sent.
+- A fast device-to-device transfer now lets the screen draw between chunks, so the bar and percent no longer stay at 0% and jump straight to the finish.
+- On devices without a private disk file, packing now reports progress instead of leaving the bar at 0% until sending starts.
+- This is the page, so it arrives over the air - no new APK is needed.
+
 ## 95.4.0
 
 - SideCut Link no longer runs out of memory in the middle of a transfer. On a phone that can keep files on disk, the backup is packed and saved to a private file one piece at a time instead of all at once inside the app, so a big library does not close the app.

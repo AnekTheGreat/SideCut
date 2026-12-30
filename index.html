@@ -12124,6 +12124,23 @@ function getApiHeaders() {
   function scLinkIs(gen){ return scLink.gen === gen && !scLink.canceled; }
   function scLinkErr(e){ return (e && e.message) ? e.message : String(e || 'Unknown error'); }
   function scLinkSleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  // 95.4.1 - let the screen draw a frame during a Link transfer. A fast data
+  // channel sends the whole backup in one microtask burst, so without this the
+  // progress bar was never painted before the transfer was already over.
+  function scLinkCanPaint(){
+    try{ return !(typeof document !== 'undefined' && document.visibilityState === 'hidden'); }catch(e){ return true; }
+  }
+  function scLinkYieldFrame(){
+    if(!scLinkCanPaint()) return Promise.resolve();
+    return new Promise(function(r){ setTimeout(r, 0); });
+  }
+  // 95.4.1 - packing fills the first fifth of the bar, sending fills the rest,
+  // so the bar never drops back to 0% when the data starts to move.
+  var SC_LINK_PACK_SPAN = 0.2;
+  function scLinkSendBarFrac(frac){
+    var f = Math.max(0, Math.min(1, Number(frac) || 0));
+    return SC_LINK_PACK_SPAN + (1 - SC_LINK_PACK_SPAN) * f;
+  }
   function scLinkTopic(code, dir){ return 'sidecut-link/' + String(code || '').toLowerCase() + '/' + dir; }
   function scLinkMakeCode(){
     var bytes = new Uint8Array(SC_LINK_CODE_LEN), out = '';
@@ -12530,10 +12547,10 @@ function getApiHeaders() {
     }catch(e){}
   }
   function scLinkPackingTick(pct){
-    var p = Math.max(0, Math.min(99, Math.round(Number(pct) || 0)));
+    var p = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
     scLink.activeRole = 'send';
-    scLinkSetStatus('send', 'Packing your library… ' + p + '%');
-    scLinkSetBar('send', p / 100);
+    scLinkSetStatus('send', 'Packing your library…');
+    scLinkSetBar('send', (p / 100) * SC_LINK_PACK_SPAN);
   }
   // The Home card for a running or freshly-finished Link transfer.
   function buildHomeLinkCard(){
@@ -12823,6 +12840,7 @@ function getApiHeaders() {
     scLink.relayChunks = null; scLink.relayGot = 0; scLink.relayTotal = 0;
     scLink.sigPending = null; scLink.name = '';
     scLink.pct = 0; scLink.statusText = ''; scLink.activeRole = ''; scLink.packing = false;
+    scLink._tick = 0; scLink._barTick = 0; scLink._paintTick = 0;
     scLink.useSink = false; scLink.endedAt = 0; scLink.endedOk = true; scLink.endedRole = ''; scLink.endedText = ''; scLink.doneSeen = false;
     scLinkSetActive('send', false);
     scLinkSetActive('recv', false);
@@ -12977,6 +12995,8 @@ function getApiHeaders() {
       if(!total) throw new Error('Your library is empty.');
       scLink.total = total; scLink.sent = 0;
       scLinkSetStatus('send', 'Direct link blocked — sending over the relay…');
+      scLinkSetBar('send', SC_LINK_PACK_SPAN);
+      scLink._tick = 0; scLink._barTick = 0; scLink._paintTick = 0;
       var list = scLink.brokers || [];
       for(var i = 0; i < list.length; i++){
         (function(b){
@@ -13030,10 +13050,18 @@ function getApiHeaders() {
         }
         if(!acked) throw new Error('The other device stopped taking data.');
         scLink.sent = Math.min(total, from + chunk.length);
-        scLinkSetBar('send', scLink.total ? scLink.sent / scLink.total : 0);
-        if(Date.now() - (scLink._tick || 0) > 400){
-          scLink._tick = Date.now();
-          scLinkSetStatus('send', 'Sending over the relay… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total) + ' (' + Math.round(scLink.total ? scLink.sent / scLink.total * 100 : 0) + '%)');
+        var nowR = Date.now();
+        if(nowR - (scLink._barTick || 0) > 80){
+          scLink._barTick = nowR;
+          scLinkSetBar('send', scLinkSendBarFrac(scLink.total ? scLink.sent / scLink.total : 0));
+        }
+        if(nowR - (scLink._tick || 0) > 400){
+          scLink._tick = nowR;
+          scLinkSetStatus('send', 'Sending over the relay… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total));
+        }
+        if(nowR - (scLink._paintTick || 0) > 80){
+          scLink._paintTick = nowR;
+          if(typeof scLinkYieldFrame === 'function') await scLinkYieldFrame();
         }
       }
       if(!scLinkIs(gen)) return;
@@ -13091,13 +13119,25 @@ function getApiHeaders() {
       scLink.total = blob.size; scLink.sent = 0;
       dc.send(JSON.stringify({ t: 'begin', size: blob.size, name: 'sidecut-library.zip' }));
       scLinkSetStatus('send', 'Sending… ' + scLinkFmt(0) + ' of ' + scLinkFmt(blob.size));
+      scLinkSetBar('send', SC_LINK_PACK_SPAN);
+      scLink._tick = 0; scLink._barTick = 0; scLink._paintTick = 0;
       var CHUNK = 16384;
-      function tickProgress(){
-        scLinkSetBar('send', scLink.total ? scLink.sent / scLink.total : 0);
-        if(Date.now() - (scLink._tick || 0) > 300){
-          scLink._tick = Date.now();
-          scLinkSetStatus('send', 'Sending… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total) + ' (' + Math.round(scLink.total ? scLink.sent / scLink.total * 100 : 0) + '%)');
+      function tickProgress(force){
+        var nowP = Date.now();
+        if(!force && nowP - (scLink._barTick || 0) < 80) return;
+        scLink._barTick = nowP;
+        scLinkSetBar('send', scLinkSendBarFrac(scLink.total ? scLink.sent / scLink.total : 0));
+        if(force || nowP - (scLink._tick || 0) > 300){
+          scLink._tick = nowP;
+          scLinkSetStatus('send', 'Sending… ' + scLinkFmt(scLink.sent) + ' of ' + scLinkFmt(scLink.total));
         }
+      }
+      async function paceSend(){
+        if(!scLinkCanPaint()) return;
+        var nowY = Date.now();
+        if(nowY - (scLink._paintTick || 0) < 80) return;
+        scLink._paintTick = nowY;
+        await scLinkYieldFrame();
       }
       if(blob.stream){
         var reader = blob.stream().getReader();
@@ -13113,6 +13153,7 @@ function getApiHeaders() {
             await scLinkSendPiece(dc, piece, gen);
             scLink.sent += piece.byteLength;
             tickProgress();
+            await paceSend();
           }
         }
       } else {
@@ -13122,6 +13163,7 @@ function getApiHeaders() {
           await scLinkSendPiece(dc, buf, gen);
           scLink.sent += buf.byteLength;
           tickProgress();
+          await paceSend();
         }
       }
       if(!scLinkIs(gen)) return;
@@ -29616,7 +29658,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '95.4.0';
+  const APP_VERSION = '95.4.1';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -30300,6 +30342,12 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+  { version: '95.4.1', date: 'December 30, 2026', title: 'SideCut Link shows the progress bar moving for the whole transfer', items: [
+      'The SideCut Link progress bar now grows for the whole transfer. It moves while the backup is packed and keeps moving while the backup is sent.',
+      'A fast device-to-device transfer now lets the screen draw between chunks, so the bar and percent no longer stay at 0% and jump straight to the finish.',
+      'On devices without a private disk file, packing now reports progress instead of leaving the bar at 0% until sending starts.',
+      'This is the page, so it arrives over the air - no new APK is needed.'
+    ] },
   { version: '95.4.0', date: 'December 29, 2026', title: 'SideCut Link no longer crashes, shows its progress in Link and Home, and Settings tabs scroll on a computer', items: [
       'SideCut Link no longer runs out of memory in the middle of a transfer. On a phone that can keep files on disk, the backup is packed and saved to a private file one piece at a time instead of all at once inside the app, so a big library does not close the app.',
       'A SideCut Link transfer now has a progress card at the top of Settings > Link and on Home. It shows the percent, the status, and a full-width bar that grows as the transfer moves.',
@@ -46970,10 +47018,12 @@ function _fallbackCopy(text){
             await scZipStreamToOpfs(zip, opts.opfsTarget, function(written){
               var _tot = exportState._compressTotalInput || exportState.totalBytes || 1;
               exportState.compressPct = Math.min(99, Math.round((written / _tot) * 100));
-              if(Date.now() - (exportState._lastCompressTick || 0) > 400){
-                exportState._lastCompressTick = Date.now();
+              var _nowOp = Date.now();
+              if(opts.linkPack && _nowOp - (exportState._lastLinkPackTick || 0) > 150){
+                exportState._lastLinkPackTick = _nowOp;
                 try{ if(typeof scLinkPackingTick === 'function') scLinkPackingTick(exportState.compressPct); }catch(_ePt){}
               }
+              exportState._lastCompressTick = _nowOp;
             });
             var _opfsFile = await opts.opfsTarget.getFile();
             if(_opfsFile && _opfsFile.size > 0){
@@ -46999,6 +47049,7 @@ function _fallbackCopy(text){
         try{
           blob = await new Promise((resolve, reject) => {
             const stream = zip.generateInternalStream({ type: 'uint8array', compression: 'STORE', streamFiles: true });
+            let lastPackPaint = 0;
             stream.on('data', (data) => {
               // Slice to the exact bytes so we don't keep the stream's shared backing
               // buffer alive across chunks.
@@ -47011,7 +47062,21 @@ function _fallbackCopy(text){
               written += chunk.byteLength;
               var _tB2 = exportState._compressTotalInput || exportState.totalBytes || (exportState.total || 1);
               exportState.compressPct = Math.min(99, Math.round((written / _tB2) * 100));
-                if(Date.now() - (exportState._lastCompressTick || 0) > 500){ exportState._lastCompressTick = Date.now(); refreshExportNotif(); }
+              var _nowPk = Date.now();
+              // 95.4.1 - the memory path packs the whole zip in one synchronous stream.
+              // Tell the Link card where packing is and pause briefly so the bar paints.
+              if(opts.linkPack && _nowPk - (exportState._lastLinkPackTick || 0) > 150){
+                exportState._lastLinkPackTick = _nowPk;
+                try{ if(typeof scLinkPackingTick === 'function') scLinkPackingTick(exportState.compressPct); }catch(_eLpt){}
+              }
+              if(_nowPk - (exportState._lastCompressTick || 0) > 500){ exportState._lastCompressTick = _nowPk; refreshExportNotif(); }
+              try{
+                if((typeof scLinkCanPaint !== 'function' || scLinkCanPaint()) && _nowPk - lastPackPaint > 70){
+                  lastPackPaint = _nowPk;
+                  try{ stream.pause(); }catch(_eSp){}
+                  setTimeout(function(){ try{ stream.resume(); }catch(_eSr){} }, 0);
+                }
+              }catch(_eYld){}
             });
             stream.on('end', () => { try{ resolve(new Blob(parts, { type: 'application/zip' })); }catch(e){ reject(e); } });
             stream.on('error', (e) => { reject(e); });
