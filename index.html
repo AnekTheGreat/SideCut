@@ -15512,7 +15512,7 @@ $('crossfadeSlider').addEventListener('input', (e) => {
     const t = allTracks.find(tr => tr.id === editSongTrackId);
     if(!t) return;
     const newName = $('editSongName').value.trim() || 'Untitled';
-    const newArtist = $('editSongArtist').value.trim() || 'Unknown artist';
+    const newArtist = scArtistCredits($('editSongArtist').value.trim()) || 'Unknown artist';
     t.name = newName;
     t.artist = newArtist;
     const aEl2 = $('editSongAlbum');
@@ -22417,6 +22417,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     if(!a.src){ scStreamPlay(scStreamState.curId); return; }
     if(window.__scStreamPulling){ return; }
     if(a.paused){
+      try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eStTogPlay){}
       window.__scStreamPulling = true;
       Promise.resolve(a.play()).then(function(){ scStreamSay(''); })
         .catch(function(){ scStreamRestart(); })
@@ -22424,6 +22425,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     } else {
       // 80.7.1 - the heartbeat revives a stream the phone silenced, never one
       // you paused yourself.
+      try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eStTogPause){}
       scStreamState.userPaused = true;
       a.pause();
     }
@@ -22789,6 +22791,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   function scStreamQuiet(){
     try{
       var a = scStreamState.audio;
+      try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eStQuietHead){}
       scStreamState.userPaused = true;
       if(a && !a.paused) a.pause();
     }catch(_eQ){}
@@ -29850,7 +29853,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '95.5.0';
+  const APP_VERSION = '95.6.1';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -30534,6 +30537,16 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+  { version: '95.6.1', date: 'December 31, 2026', title: 'Artists are separated with commas, never slashes', items: [
+      'Artists that came joined with a slash, like "Artist One / Artist Two", are now written and shown as "Artist One, Artist Two" so each name is counted as its own artist in Top artists and stats.',
+      'Songs already in your library are fixed the first time the app opens after this update.',
+      'Editing a song, renaming an album and importing files now use the same comma rule.'
+    ] },
+  { version: '95.6.0', date: 'December 31, 2026', title: 'Headphones pause the song and bring it back', items: [
+      'Take your headphones off and the song pauses. Put them back on and it carries on from the same second, like Spotify, even after a short or long pause.',
+      'Opening SideCut no longer reloads the page while a song is waiting on the player, so your pause and resume is not wiped.',
+      'The headphone detection uses the phone\'s own headphone connection and needs the newest Android build. The page half arrives over the air now.'
+    ] },
   { version: '95.5.0', date: 'December 30, 2026', title: 'SideCut Sync keeps two devices the same without an account', items: [
       'SideCut Link now has a Sync both ways button. Create a sync link on one device and open it on the other: both devices send their songs, covers, playlists, albums, stats and settings to each other, and both end up with the same library.',
       'Sync needs no account and no sign-in. It runs quietly: no popup or toast when it finishes.',
@@ -38325,7 +38338,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 85.9.5 - `lyricsAiTriedAt` rides the same sidecar: a song the model could not read is
   // not re-uploaded to it on every launch, and setting that stamp must not cost a rewrite
   // of the song's audio the way persistTrackMeta would.
-  var SC_SIDECAR_FIELDS = ['playCount', 'lastPlayedAt', 'lyricsCheckedAt', 'gain', 'waveform', 'lyricsOff', 'lyricsAiTriedAt', 'tagsRead'];
+  var SC_SIDECAR_FIELDS = ['playCount', 'lastPlayedAt', 'lyricsCheckedAt', 'gain', 'waveform', 'lyricsOff', 'lyricsAiTriedAt', 'tagsRead', 'artist'];
   var scSidecar = {};
   var scSidecarDirty = false;
   var scSidecarTimer = null;
@@ -38375,6 +38388,15 @@ function startLyricsAutoScroll(keepPos, noReset) {
   window.__scSidecarFlush = scSidecarFlush;
 
   async function persistTrackMeta(t){
+    // 95.6.1 - a full write carries the artist now, so drop any one-time credit
+    // repair kept in the sidecar; otherwise it would win over a later edit.
+    try{
+      if(scSidecar && scSidecar[t && t.id] && Object.prototype.hasOwnProperty.call(scSidecar[t.id], 'artist')){
+        delete scSidecar[t.id].artist;
+        scSidecarDirty = true;
+        try{ scSidecarSave(); }catch(_eSaveArt){}
+      }
+    }catch(_eSideArt){}
     const record = buildTrackRecord(t);
     async function normalize(field, dataField, typeField){
       const value = record[field];
@@ -38595,6 +38617,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
     albumOrder = Array.isArray(metaMap.albumOrder)
       ? metaMap.albumOrder.filter(function(n){ return typeof n === 'string'; })
       : [];
+    // 95.6.1 - artists stored with a "/" between them become "A, B" once, on
+    // the first boot after the update (see scArtistHealCredits).
+    try{ scArtistHealCredits(); }catch(_eHealCred2){}
     // Rebuild albums left holding a previous device's track ids (imports from
     // before 60.5.2) so the Albums tab reappears after the OTA with no zip.
     try{ scHealBrokenAlbums(); }catch(_eHeal){}
@@ -45921,7 +45946,7 @@ function _fallbackCopy(text){
     const finish = (answer, never) => {
       $('artistPromptBackdrop').style.display = 'none';
       if(never){ try{ localStorage.setItem('sidecut_askArtistOnImport', 'off'); }catch(e){} }
-      scImportArtistAnswer = String(answer || '').trim() || null;
+      scImportArtistAnswer = scArtistCredits(String(answer || '').trim()) || null;
       onDone();
     };
     // Replace the buttons each time so a previous import's listeners can't double-fire.
@@ -50564,9 +50589,18 @@ function _fallbackCopy(text){
     // The mark FIRST: the pause event that follows reads it in the same tick.
     try{ scTransportPaused = true; }catch(_eTpMark){}
     const _a = activeAudio();
+    let _wasSounding = false;
+    try{ _wasSounding = (typeof scKeySoundPlaying === 'function') ? !!scKeySoundPlaying() : !!(_a && !_a.paused); }catch(_eTpHear){ _wasSounding = !!(_a && !_a.paused); }
     if(fromSession && _a && !_a.paused && blockSpuriousStop('media-session')) return true;
     if(_a && !_a.paused) recordPlaybackStop(String(why || 'transport-pause'));
     scPauseDeck();
+    // 95.6 - a pause from the headphones is remembered, so the same press later,
+    // a reload in between, or the headphones coming back can put the song back.
+    try{
+      if(!fromSession && _wasSounding && /headphone|headset|earbud/i.test(String(why || '')) && typeof scHeadsetWriteMark === 'function'){
+        scHeadsetWriteMark('deck', 'key');
+      }
+    }catch(_eTpHead){}
     return true;
   }
   // 81.6 - A PRESS FROM THE HEADPHONES IS A REQUEST FOR THE WHOLE PLAYER BACK.
@@ -50714,6 +50748,7 @@ function _fallbackCopy(text){
       var playing = !!(s && !s.paused && !s.ended);
       var start = function(){
         scStreamState.userPaused = false;
+        try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eKSHeadP){}
         try{ scTransportPress(); }catch(_eKS1){}
         if(!s || !s.src){ if(scStreamState.curId) scStreamPlay(scStreamState.curId); return; }
         if(s.paused){ try{ Promise.resolve(s.play()).catch(function(){}); }catch(_eKS2){} }
@@ -50727,18 +50762,21 @@ function _fallbackCopy(text){
       if(what === 'pause'){
         scStreamState.userPaused = true;
         if(playing){ try{ s.pause(); }catch(_eKS3){} }
+        try{ if(playing && typeof scHeadsetWriteMark === 'function') scHeadsetWriteMark('stream', 'key'); }catch(_eKSHead){}
         scTransportNote('the headphones -> the stream paused');
         scTransportKeyState('paused');
         return true;
       }
       if(what === 'next'){
         scStreamState.userPaused = false;
+        try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eKSNextHead){}
         scStreamNext(1);
         scTransportNote('the headphones -> the next stream');
         return true;
       }
       if(what === 'prev'){
         scStreamState.userPaused = false;
+        try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eKSPrevHead){}
         if(s && (Number(s.currentTime) || 0) > 3){
           try{ s.currentTime = 0; }catch(_eKS4){}
           if(s.paused){ try{ Promise.resolve(s.play()).catch(function(){}); }catch(_eKS5){} }
@@ -50751,6 +50789,7 @@ function _fallbackCopy(text){
       }
       if(what === 'stop'){
         scStreamState.userPaused = true;
+        try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eKSStopHead){}
         if(s){ try{ s.pause(); s.currentTime = 0; }catch(_eKS6){} }
         scTransportNote('the headphones -> the stream stopped');
         scTransportKeyState('paused');
@@ -50760,6 +50799,7 @@ function _fallbackCopy(text){
       if(playing){
         scStreamState.userPaused = true;
         try{ s.pause(); }catch(_eKS7){}
+        try{ if(typeof scHeadsetWriteMark === 'function') scHeadsetWriteMark('stream', 'key'); }catch(_eKSToggleHead){}
         scTransportNote('the headphones -> the stream paused');
         scTransportKeyState('paused');
       } else {
@@ -50771,6 +50811,13 @@ function _fallbackCopy(text){
   }
   window.__scNativeKey = function(cmd){
     const what = String(cmd || 'toggle');
+    // 95.6 - a play press that lands while the page is still booting is kept as a
+    // headset resume: the boot check puts the song back once the library is ready.
+    try{
+      if(typeof scBootFinished !== 'undefined' && !scBootFinished && (what === 'play' || what === 'toggle') && typeof scHeadsetReadMark === 'function' && scHeadsetReadMark()){
+        scHeadsetResumeWanted = true;
+      }
+    }catch(_eKeyBootHead){}
     // 90.1.6 - A PRESS THAT ARRIVES SAYS SO, AND PUTS THE BUTTONS BACK FIRST.
     //
     // Two things a press from outside could not do from here. (1) It could not be SEEN: a
@@ -50836,12 +50883,14 @@ function _fallbackCopy(text){
       }
       if(what === 'next'){
         try{ scTransportPress(); }catch(_eKeyNext){}
+        try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eKeyNextHead){}
         hardAdvance(1, true);
         scTransportNote('the headphones -> next');
         return true;
       }
       if(what === 'prev'){
         try{ scTransportPress(); }catch(_eKeyPrev){}
+        try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eKeyPrevHead){}
         const ap = activeAudio();
         // The rule every player uses: past a few seconds in, "previous" means
         // the top of this song; before that it means the song before it.
@@ -50855,6 +50904,7 @@ function _fallbackCopy(text){
         // never read it as the pause that would resume something. (The app's own session sends
         // this for KEYCODE_MEDIA_STOP; older builds sent "pause" there, which is handled above.)
         scTransportPause('the headphones');
+        try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_eKeyStopHead){}
         const as = activeAudio();
         if(as){ try{ as.currentTime = 0; }catch(_eKeyStop){} }
         scTransportKeyState('paused');
@@ -51514,6 +51564,7 @@ function _fallbackCopy(text){
   // of landing on a half-blended pair.
   function scPauseDeck(){
     userPaused = true;
+    try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_ePauseHead){}
     const midFade = crossfadeTriggered || !!crossfadeRAF || pendingNextIndex != null;
     if(midFade) cancelCrossfade();
     const a = activeAudio();
@@ -52461,6 +52512,253 @@ function _fallbackCopy(text){
     }catch(e){}
   }
 
+  // ─── 95.6 - THE HEADPHONES COME OFF AND GO BACK ON ─────────────────────────
+  //
+  // The owner's ask: "make the audio be able to resume with headphones if I take
+  // them off and on with some pauses like Spotify". Taking a headset off (or its
+  // Bluetooth link dropping) is a fact the phone publishes: ACTION_AUDIO_BECOMING_NOISY
+  // reaches this app first, and when they go back on the audio route returns
+  // (ACTION_HEADSET_PLUG / an output device added). The native half
+  // (SideCutAudioFocusPlugin, .github/workflows/patch-audiofocus.py) forwards both
+  // as `headsetChange` and answers `headsetState()`. No permission is needed.
+  //
+  // What this block does with that fact:
+  //   • unplug: pause the song that is sounding and mark it, with userPaused set
+  //     first so the background heartbeat, the platform-pause undo and the focus
+  //     hand-back all leave the pause alone - the speaker never gets the song;
+  //   • plug (after a short settle): if the mark is still there and the same song
+  //     is on the player, clear it and put the song back from the same second;
+  //   • reopen / reload: the mark lives in localStorage for 24 hours, and the boot
+  //     check asks the phone whether headphones are connected now, so a page that
+  //     was reloaded in between (an OTA hand-over, a WebView restart) still
+  //     resumes when they come back. A pause made by an earbud key while the link
+  //     stayed up only resumes on a press or a real reconnect, not on a boot;
+  //   • a play press that arrives while the page is still booting is kept as
+  //     `scHeadsetResumeWanted`, so the boot check answers it once the library is
+  //     ready. A stale mark (another song, or the user paused or played
+  //     something else) is dropped instead of starting the wrong song.
+  var SC_HEADSET_PAUSE_KEY = 'sidecut_headset_pause';
+  var SC_HEADSET_PAUSE_TTL_MS = 24 * 60 * 60 * 1000;
+  var scHeadsetResumeTimer = null;
+  var scBootFinished = false;
+  var scHeadsetResumeWanted = false;
+  var scHeadsetConnectedKnown = null;
+  function scHeadsetReadMark(){
+    try{
+      var raw = null;
+      try{ raw = localStorage.getItem(SC_HEADSET_PAUSE_KEY); }catch(_eHrLs){ raw = null; }
+      if(!raw) return null;
+      var m = JSON.parse(raw);
+      if(!m || !m.at) return null;
+      if((Date.now() - (Number(m.at) || 0)) > SC_HEADSET_PAUSE_TTL_MS){
+        try{ localStorage.removeItem(SC_HEADSET_PAUSE_KEY); }catch(_eHrOld){}
+        return null;
+      }
+      return m;
+    }catch(e){ return null; }
+  }
+  function scHeadsetClearMark(){
+    try{ localStorage.removeItem(SC_HEADSET_PAUSE_KEY); }catch(e){}
+  }
+  function scHeadsetWriteMark(kind, via){
+    try{
+      var mark = { at: Date.now(), via: String(via || 'unplug'), kind: String(kind || 'deck'), trackId: '', streamId: '', pos: 0 };
+      if(mark.kind === 'stream'){
+        mark.streamId = String((typeof scStreamState !== 'undefined' && scStreamState && scStreamState.curId) || '');
+        var s = (typeof scStreamState !== 'undefined' && scStreamState) ? scStreamState.audio : null;
+        try{ mark.pos = Number(s && s.currentTime) || 0; }catch(_eHwS){ mark.pos = 0; }
+        if(!mark.streamId) return false;
+      } else {
+        mark.trackId = (typeof queueIndex === 'number' && queueIndex >= 0 && typeof queue !== 'undefined' && queueIndex < queue.length) ? String(queue[queueIndex]) : '';
+        var a = (typeof activeAudio === 'function') ? activeAudio() : null;
+        try{ mark.pos = Number(a && a.currentTime) || 0; }catch(_eHwD){ mark.pos = 0; }
+        if(!mark.trackId) return false;
+      }
+      localStorage.setItem(SC_HEADSET_PAUSE_KEY, JSON.stringify(mark));
+      return true;
+    }catch(e){ return false; }
+  }
+  function scHeadsetAskConnected(done){
+    var finished = false;
+    function answer(v){ if(finished) return; finished = true; try{ done(v); }catch(e){} }
+    try{
+      var P = capAudioFocus;
+      var p = null;
+      if(P && typeof P.headsetState === 'function') p = P.headsetState({});
+      else {
+        var C = window.Capacitor;
+        if(C && typeof C.nativePromise === 'function'){ try{ p = C.nativePromise('SideCutAudioFocus', 'headsetState', {}); }catch(_eHAsk){ p = null; } }
+      }
+      if(!p){ answer(null); return; }
+      if(typeof p.then === 'function'){
+        p.then(function(r){
+          var v = (r && typeof r.connected === 'boolean') ? !!r.connected : null;
+          if(v !== null) scHeadsetConnectedKnown = v;
+          answer(v);
+        }, function(){ answer(null); });
+        return;
+      }
+      if(typeof p === 'object' && typeof p.connected === 'boolean'){
+        scHeadsetConnectedKnown = !!p.connected;
+        answer(!!p.connected);
+        return;
+      }
+      answer(null);
+    }catch(e){ answer(null); }
+  }
+  function scHeadsetPauseForUnplug(reason){
+    try{
+      var stream = (typeof scStreamPhoneOwns === 'function' && scStreamPhoneOwns());
+      var playing = false;
+      if(stream){
+        var s = scStreamState.audio;
+        if(s && !s.paused && !s.ended && !scStreamState.userPaused){
+          playing = true;
+          scStreamState.userPaused = true;
+          try{ s.pause(); }catch(_eHpS){}
+          try{ scStreamState.playing = false; scStreamBarSync(); }catch(_eHpS2){}
+          try{ scTransportKeyState('paused'); }catch(_eHpS3){}
+        }
+      } else if(!window.__scVideoSoundOwn){
+        var a = activeAudio();
+        if(a && !a.paused && !a.ended && queueIndex >= 0 && queueIndex < queue.length && !userPaused){
+          playing = true;
+          try{ scPauseDeck(); }catch(_eHpD){}
+          try{ scTransportKeyState('paused'); }catch(_eHpD2){}
+        }
+      }
+      if(playing){
+        scHeadsetWriteMark(stream ? 'stream' : 'deck', 'unplug');
+        recordPlaybackStop('headphones removed — paused for when they return (' + String(reason || 'unplug') + ')');
+      }
+      return playing;
+    }catch(e){ return false; }
+  }
+  function scHeadsetResumeAttempt(why){
+    try{
+      if(scHeadsetResumeTimer){ clearTimeout(scHeadsetResumeTimer); scHeadsetResumeTimer = null; }
+      var m = scHeadsetReadMark();
+      if(!m) return false;
+      var streamReady = (m.kind === 'stream' && typeof scStreamPhoneOwns === 'function' && scStreamPhoneOwns());
+      if(!streamReady && (!scBootFinished || !allTracks.length || queueIndex < 0 || queueIndex >= queue.length)){
+        scHeadsetResumeWanted = true;
+        return false;
+      }
+      if(typeof scInCall === 'function' && scInCall()) return false;
+      scHeadsetAskConnected(function(conn){
+        try{
+          if(conn === false) return;
+          var mine = scHeadsetReadMark();
+          if(!mine) return;
+          if(conn === null && mine.via !== 'key' && !scHeadsetResumeWanted) return;
+          if(typeof scKeySoundPlaying === 'function' && scKeySoundPlaying()){ scHeadsetClearMark(); return; }
+          if(typeof scInCall === 'function' && scInCall()) return;
+          if(mine.kind === 'stream'){
+            if(typeof scStreamPhoneOwns === 'function' && scStreamPhoneOwns() && String(scStreamState.curId) === String(mine.streamId)){
+              scHeadsetResumeWanted = false;
+              scHeadsetClearMark();
+              try{ scTransportPress(); }catch(_eHrP){}
+              try{ scStreamResumeFromPhone(); }catch(_eHrS){}
+              recordPlaybackStop('headphones back — the stream resumes');
+              return;
+            }
+            scHeadsetClearMark(); return;
+          }
+          var a = activeAudio();
+          var curId = (queueIndex >= 0 && queueIndex < queue.length) ? String(queue[queueIndex]) : '';
+          if(!a || !curId){ scHeadsetResumeWanted = true; return; }
+          if(String(curId) !== String(mine.trackId)){ scHeadsetClearMark(); return; }
+          if(!a.paused || a.ended){ scHeadsetClearMark(); return; }
+          scHeadsetResumeWanted = false;
+          scHeadsetClearMark();
+          try{ scTransportPlay(why || 'headphones returned'); }catch(_eHrT){}
+          recordPlaybackStop('headphones back — resuming the song');
+        }catch(e){}
+      });
+      return true;
+    }catch(e){ return false; }
+  }
+  function scHeadsetBootDone(){
+    scBootFinished = true;
+    var m = scHeadsetReadMark();
+    if(!m) return;
+    if(m.kind === 'stream' && !(typeof scStreamPhoneOwns === 'function' && scStreamPhoneOwns())){
+      scHeadsetClearMark();
+      return;
+    }
+    scHeadsetAskConnected(function(conn){
+      try{
+        if(conn === false) return;
+        if(conn === null && !scHeadsetResumeWanted) return;
+        if(m.via === 'key' && !scHeadsetResumeWanted) return;
+        scHeadsetResumeAttempt('headphones connected at boot');
+      }catch(e){}
+    });
+  }
+  function scHeadsetOnNative(d){
+    try{
+      var ev = String((d && d.event) || '');
+      if(typeof d.connected === 'boolean') scHeadsetConnectedKnown = !!d.connected;
+      if(!ev) return;
+      recordPlaybackStop('headset ' + ev + ' (' + String((d && d.reason) || ev) + ')');
+      if(ev === 'unplug' || ev === 'noisy'){
+        scHeadsetPauseForUnplug(String((d && d.reason) || ev));
+      } else if(ev === 'plug'){
+        if(scHeadsetResumeTimer){ clearTimeout(scHeadsetResumeTimer); }
+        scHeadsetResumeTimer = setTimeout(function(){
+          scHeadsetResumeTimer = null;
+          if(!scHeadsetReadMark()) return;
+          scHeadsetAskConnected(function(conn){
+            if(conn === false) return;
+            scHeadsetResumeAttempt('headphones connected');
+          });
+        }, 600);
+      }
+    }catch(e){}
+  }
+  try{
+    if(capAudioFocus && typeof capAudioFocus.addListener === 'function'){
+      capAudioFocus.addListener('headsetChange', scHeadsetOnNative);
+    }
+  }catch(_eHeadsetListen){}
+  try{
+    document.addEventListener('visibilitychange', function(){
+      if(document.hidden) return;
+      var m = scHeadsetReadMark();
+      if(!m) return;
+      scHeadsetAskConnected(function(conn){
+        if(conn === false) return;
+        if(conn === null && !scHeadsetResumeWanted) return;
+        if(m.via === 'key' && !scHeadsetResumeWanted) return;
+        scHeadsetResumeAttempt('back in the app with headphones');
+      });
+    });
+  }catch(_eHeadsetVis){}
+  // 95.6 - THE UPDATE WAITS WHILE A SONG IS ON THE PLAYER. This is what the OTA
+  // boot check asks before it reloads the WebView (dev/native-updates.js): a
+  // restored or headset-paused song is a song the owner can hear again in one
+  // press, and a reload in that moment is the "it refreshes whenever I open it"
+  // report and takes the resume with it.
+  window.__scResumeHoldForUpdate = function(){
+    try{
+      if(scHeadsetReadMark()) return true;
+      var a = (typeof activeAudio === 'function') ? activeAudio() : null;
+      if(a && a.src && a.paused && !a.ended && queueIndex >= 0 && queueIndex < queue.length && userPaused) return true;
+      if(typeof scStreamPhoneOwns === 'function' && scStreamPhoneOwns()) return true;
+    }catch(e){}
+    return false;
+  };
+  window.__scHeadset = {
+    mark: function(){ return scHeadsetReadMark(); },
+    clear: function(){ scHeadsetClearMark(); },
+    bootDone: function(){ scHeadsetBootDone(); },
+    connected: function(){ return scHeadsetConnectedKnown; },
+    pauseForUnplug: function(r){ return scHeadsetPauseForUnplug(r); },
+    event: function(d){ return scHeadsetOnNative(d); },
+    resume: function(w){ return scHeadsetResumeAttempt(w || 'harness'); },
+    hold: function(){ return window.__scResumeHoldForUpdate(); }
+  };
+
   // 85.3.5 - published for the harness that drives this release: is the app waiting
   // for the speakers, what does it think the phone said, and does it put the song
   // back without a press?
@@ -52617,6 +52915,7 @@ function _fallbackCopy(text){
   function onPlayEvt(e){
     if(e.target !== activeAudio()) return;
     userPaused = false; // playback is (re)starting — clear any prior deliberate-stop marker
+    try{ if(typeof scHeadsetClearMark === 'function') scHeadsetClearMark(); }catch(_ePlayHead){}
     // 80.3.1 - A START THAT IS NOT OUR OWN REPAIR IS THE USER ASKING FOR SOUND, so the
     // memory of an old interruption must not outlive it. Everything that starts playback
     // from outside already says this (`scTransportResume`), and the app's own play button
@@ -58284,6 +58583,8 @@ function _fallbackCopy(text){
         try{ scLyricsBackgroundStart(); }catch(e){}
       }, 20000);
       scBootT('boot: DONE (everything startup does)', allTracks.length + ' tracks');
+      // 95.6 - if the headphones paused this song and are back on now, put it back.
+      try{ scHeadsetBootDone(); }catch(_eHeadsetBoot){}
       scBootPersist();
       try{ console.log('[SideCut] startup: ' + (scBootMarks.length ? scBootMarks[scBootMarks.length - 1][1] : 0) + ' ms' + (scBootLastList ? ' (list ' + scBootLastList + ')' : '') + ' — open the bell for the breakdown.'); }catch(_bc){}
       if(window.__scMarkDone) __scMarkDone();
@@ -58473,6 +58774,12 @@ function _fallbackCopy(text){
             window.__pendingSWReload = true;
             return;
           }
+          try{
+            if(typeof window.__scResumeHoldForUpdate === 'function' && window.__scResumeHoldForUpdate()){
+              window.__pendingSWReload = true;
+              return;
+            }
+          }catch(_eHoldReload){}
           if(typeof window.__scAutoReloadAllowed === 'function' && !window.__scAutoReloadAllowed()) return;
           toast('Updating to the latest version…');
           setTimeout(() => window.location.reload(), 600);
@@ -62279,7 +62586,7 @@ function _renderAhFromData(artistAlbums){
   // The patterns are built from a char code so this file carries no escapes.
   var SC_BS = String.fromCharCode(92);
   var SC_WS = new RegExp(SC_BS + 's+', 'g');
-  var SC_CREDIT = new RegExp('[,&]|' + SC_BS + 's+(feat|ft)' + SC_BS + 's*[.]?' + SC_BS + 's+|' + SC_BS + 's+with' + SC_BS + 's+', 'i');
+  var SC_CREDIT = new RegExp('[,;&/]|' + SC_BS + 's+(feat|ft)' + SC_BS + 's*[.]?' + SC_BS + 's+|' + SC_BS + 's+with' + SC_BS + 's+', 'i');
   var SC_JUNK = new RegExp('[^a-z0-9 ]+', 'g');
   var SC_PLAIN = new RegExp('[^a-z0-9]', 'g');
   function scProducerSet(tracks){
@@ -63169,7 +63476,7 @@ function _renderAhFromData(artistAlbums){
   function primaryArtistName(name){
     if(!name) return name;
     // Split on common collab separators: comma, ampersand, feat., ft., vs., x, X
-    const primary = name.split(/\s*[,;&]|\s+feat\.?\s+|\s+ft\.?\s+|\s+vs\.?\s+|\s+x\s+/i)[0].trim();
+    const primary = name.split(/\s*[,;&\/]|\s+feat\.?\s+|\s+ft\.?\s+|\s+vs\.?\s+|\s+x\s+/i)[0].trim();
     return primary || name;
   }
   // 80.7 - A COLLAB IS A DROP, WHEREVER IT IS FILED. primaryArtistName
@@ -69531,13 +69838,14 @@ function _renderAhFromData(artistAlbums){
       .slice(0, 80) || 'audio';
   }
   // One artist credit, however the service spelled it. "A, B", "A & B", "A x B",
-  // "A feat. B" and "A; B" all come out as "A, B" — the comma-separated form
+  // "A / B", "A/B", "A feat. B" and "A; B" all come out as "A, B" — the
+  // comma-separated form
   // every list, file name, tag and library row in SideCut uses. Order is kept,
   // duplicates are dropped, and a single name is returned as it was.
   function scArtistCredits(s){
     var t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
     if(!t) return '';
-    var parts = t.split(/\s*[,;]\s*|\s+(?:&|x|\u00d7|feat\.?|ft\.?|featuring)\s+/i)
+    var parts = t.split(/\s*[,;\/]\s*|\s+(?:&|x|\u00d7|feat\.?|ft\.?|featuring)\s+/i)
       .map(function(p){ return p.replace(/^[\s\-,]+|[\s\-,]+$/g, '').trim(); })
       .filter(Boolean);
     var out = [];
@@ -69549,6 +69857,45 @@ function _renderAhFromData(artistAlbums){
     return out.length ? out.join(', ') : t;
   }
   try{ window.scArtistCredits = scArtistCredits; }catch(_e){}
+  // 95.6.1 - NO SLASH BETWEEN ARTISTS, EVER. Old imports and embedded tags kept
+  // "Artist One / Artist Two" as one credit, so Top artists counted the pair as
+  // one person. Run once at boot: each stored artist with a "/" becomes "A, B"
+  // through scArtistCredits, kept in the sidecar (no audio re-write), and album
+  // artists are fixed the same way. A later full write clears the sidecar artist
+  // (persistTrackMeta) so it can never win over a newer edit.
+  function scArtistHealCredits(){
+    try{
+      var fixed = 0, albumsFixed = 0;
+      allTracks.forEach(function(t){
+        if(!t || !t.artist) return;
+        var raw = String(t.artist);
+        if(raw.indexOf('/') === -1) return;
+        var next = scArtistCredits(raw);
+        if(next && next !== raw){
+          t.artist = next;
+          try{ scSidecarSet(t.id, { artist: next }); }catch(_eHcSide){}
+          fixed++;
+        }
+      });
+      try{
+        if(typeof userAlbums !== 'undefined' && userAlbums){
+          Object.keys(userAlbums).forEach(function(nm){
+            var alb = userAlbums[nm];
+            if(alb && alb.artist && String(alb.artist).indexOf('/') !== -1){
+              var na = scArtistCredits(alb.artist);
+              if(na && na !== alb.artist){ alb.artist = na; albumsFixed++; }
+            }
+          });
+        }
+      }catch(_eHcAlb){}
+      if(fixed || albumsFixed){
+        try{ scSidecarFlush(); }catch(_eHcFlush){}
+        try{ saveMeta(); }catch(_eHcSave){}
+      }
+      return fixed + albumsFixed;
+    }catch(e){ return 0; }
+  }
+  try{ window.scArtistHealCredits = scArtistHealCredits; }catch(_eHealWin){}
   // Read a Spotify/SideCut artists array ([{name}, ...]) as one credit.
   function scArtistsArrayCredits(arr){
     try{
@@ -70026,7 +70373,7 @@ function _renderAhFromData(artistAlbums){
       // after we have the actual video's author from the player API).
       function normArtist(s){
         return String(s || '').toLowerCase()
-          .replace(/\s+&\s+/g, ' ').replace(/,/g, ' ')
+          .replace(/\s+&\s+/g, ' ').replace(/[,;\/]/g, ' ')
           .replace(/\bfeat\.?\b|\bfeaturing\b|\(feat[^)]*\)|\[feat[^\]]*\]/g, ' ')
           .replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
       }

@@ -534,6 +534,20 @@
     }
   }
 
+  // 95.6 - A SONG WAITING ON THE PLAYER IS NOT A REASON TO REFRESH THE APP.
+  // The boot check installs the update by itself; when the page comes up with a
+  // paused song on the deck (or the headphones paused it), a reload wipes that
+  // song and the resume with it, and the owner sees "it refreshes every time I
+  // open it". Leave the bundle staged for the next real app close instead.
+  function resumeHoldForUpdate(){
+    try { if(typeof window.__scResumeHoldForUpdate === 'function' && window.__scResumeHoldForUpdate()) return true; } catch(e){}
+    try {
+      var raw = localStorage.getItem('sidecut_headset_pause');
+      if(raw){ var m = JSON.parse(raw); if(m && m.at && (Date.now() - Number(m.at)) < 24 * 60 * 60 * 1000) return true; }
+    } catch(e){}
+    return false;
+  }
+
   // Applies a staged bundle in place. set() reloads the WebView into the new
   // bundle (the JS context dies — nothing after it runs), so only do this when
   // no song is playing. Returns true when the apply was DEFERRED to app-close
@@ -600,6 +614,15 @@
       // the install only happens when the app is closed — so writing one here made
       // the very next launch mark a perfectly good staged update as "rolled back"
       // and refuse it for ever.
+      return true;
+    }
+    if(!force && resumeHoldForUpdate()){
+      // 95.6 - the player has a paused song (or the headphones paused it): an
+      // automatic reload now is the "it refreshes when I open it" and takes the
+      // song with it. Stage for the next app close and stay quiet about it.
+      try{ localStorage.setItem(INSTALL_PROMPT_SEEN + nb.version, '1'); }catch(e){}
+      applyInBackground(Updater, nb);
+      log('a song is waiting on the player - v' + nb.version + ' installs on the next app close');
       return true;
     }
     log('applying staged bundle ' + nb.version + ' now (user asked)');
@@ -1197,7 +1220,7 @@
         clearSheet();
         return;
       }
-      if(wantDeferredInstall(st.version)) return; // installs on close — wired at launch
+      if(wantDeferredInstall(st.version) || resumeHoldForUpdate()) return; // installs on close — wired at launch
       showSheet({
         phase: 'staged', version: st.version, date: st.date || '', notes: st.notes,
         onNow: async function(){
