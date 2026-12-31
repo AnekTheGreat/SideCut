@@ -32,8 +32,9 @@ function grab(name) {
 console.log('1. Release facts and parse');
 {
   const ver = (page.match(/const APP_VERSION = '([^']+)'/) || [])[1];
-  ok('the page runs 95.6.1', ver === '95.6.1', ver);
-  ok('the shell cache moved to 95.6.1', sw.includes('sidecut-shell-v95.6.1'));
+  // 95.6.2 - this gate is about the artist comma fix, so it asks for 95.6 or later.
+  ok('the page runs 95.6.1 or later', /^95\.6(\.\d+)?$/.test(String(ver || '')), ver);
+  ok('the shell cache moved with 95.6', /sidecut-shell-v95\.6/.test(sw));
   const a = page.indexOf("version: '95.6.1'"), b = page.indexOf("version: '95.6.0'");
   ok('the changelog head is 95.6.1 above 95.6.0', a > 0 && b > a);
   ok('PATCH_NOTES.md carries 95.6.1', notesMd.includes('## 95.6.1'));

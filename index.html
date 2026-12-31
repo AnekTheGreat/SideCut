@@ -24738,178 +24738,131 @@ function startLyricsAutoScroll(keepPos, noReset) {
   function scVideoWantSet(h){ scVideoPref(Number(h) > 0 ? Number(h) : 'auto'); }
 
   function scVideoCss(){
+    // 95.6.2 - ONE FULL-SCREEN PLAYER. The film fills the glass; the title and
+    // quality sit on a quiet top gradient, the transport on a quiet bottom one,
+    // and nothing else is on screen unless it is needed.
     if(scVideoEl('scVideoCss')) return;
     var st = document.createElement('style');
     st.id = 'scVideoCss';
     st.textContent = [
-      '#scVideoBackdrop{position:fixed;inset:0;z-index:240;display:none;flex-direction:column;box-sizing:border-box;',
-      'background:#05090A;background-image:radial-gradient(120% 80% at 50% 0%, rgba(55,230,196,.14), transparent 62%);',
-      'padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 10px)}',
-      '#scVideoBackdrop.on{display:flex}',
-      '#scVideoHead{display:flex;align-items:center;gap:10px;padding:0 4px 10px}',
+      '#scVideoBackdrop{position:fixed;inset:0;z-index:240;display:none;box-sizing:border-box;overflow:hidden;background:#000;color:#fff}',
+      '#scVideoBackdrop.on{display:block}',
+      '#scVideoBackdrop *{box-sizing:border-box}',
+      '#scVideoStage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden;touch-action:manipulation}',
+      '#scVideoEl{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;background:#000;display:block}',
+      '#scVideoAuxEl{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0}',
+      '#scVideoHead{position:absolute;left:0;right:0;top:0;z-index:7;display:flex;align-items:center;gap:8px;',
+      'padding:calc(env(safe-area-inset-top) + 8px) 10px 34px;',
+      'background:linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.30) 58%, transparent)}',
       '#scVideoHead .sv-t{flex:1;min-width:0}',
-      '#scVideoHead .sv-t b{display:block;font-size:13.5px;font-weight:650;color:var(--ink);',
-      'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '#scVideoHead .sv-t i{display:block;font-style:normal;font-size:10.5px;color:var(--ink-dim);margin-top:2px;',
-      'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      // The chip is a button now: the size the picture is at, and the way in to
-      // every other size. Its chevron is drawn by the stylesheet so the label
-      // can be replaced with a plain string.
-      '#scVideoHead .sv-chip{display:inline-flex;align-items:center;gap:5px;width:auto;height:auto;font-family:"JetBrains Mono",monospace;',
-      'font-size:9px;font-weight:700;letter-spacing:1px;color:var(--coral);cursor:pointer;',
-      'border:1px solid color-mix(in srgb, var(--coral) 45%, transparent);background:rgba(255,255,255,.04);',
-      'border-radius:999px;padding:6px 9px;flex:0 0 auto;transition:transform .12s}',
-      '#scVideoHead .sv-chip::after{content:"";width:5px;height:5px;border-right:1.5px solid currentColor;',
-      'border-bottom:1.5px solid currentColor;transform:translateY(-1px) rotate(45deg);opacity:.85}',
+      '#scVideoHead .sv-t b{display:block;font-size:14px;font-weight:600;color:#fff;letter-spacing:.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '#scVideoHead .sv-t i{display:block;font-style:normal;font-size:11px;color:rgba(255,255,255,.66);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '#scVideoHead button{width:40px;height:40px;border-radius:999px;border:0;background:rgba(255,255,255,.10);color:#fff;font-size:20px;line-height:1;cursor:pointer;flex:0 0 auto;display:grid;place-items:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
+      '#scVideoHead button:active{transform:scale(.94)}',
+      '#scVideoHead #scVideoBack{margin-right:auto;color:#fff}',
+      '#scVideoHead #scVideoBack svg{display:block}',
+      '#scVideoHead #scVideoClose{display:none}',
+      '#scVideoHead .sv-chip{display:inline-flex;align-items:center;gap:5px;width:auto;height:32px;font-family:"JetBrains Mono",monospace;',
+      'font-size:10px;font-weight:700;letter-spacing:.8px;color:#fff;cursor:pointer;border:0;',
+      'background:rgba(255,255,255,.12);border-radius:999px;padding:0 11px;flex:0 0 auto;transition:transform .12s}',
+      '#scVideoHead .sv-chip::after{content:"";width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-1px) rotate(45deg);opacity:.8}',
       '#scVideoHead .sv-chip.on::after{transform:translateY(1px) rotate(-135deg)}',
       '#scVideoHead .sv-chip:active{transform:scale(.94)}',
-      '#scVideoHead button{width:34px;height:34px;border-radius:999px;border:1px solid var(--line);',
-      'background:rgba(255,255,255,.05);color:var(--ink-dim);font-size:14px;line-height:1;cursor:pointer;flex:0 0 auto}',
-      '#scVideoHead button:active{transform:scale(.94)}',
-      // A WAY BACK SITS FIRST. In portrait the title takes the middle of the row and
-      // the arrow leads it; in landscape the title is gone, so the auto margin is
-      // what keeps the arrow on the left and the sizes and the cross on the right.
-      '#scVideoHead #scVideoBack{margin-right:auto;color:var(--ink)}',
-      '#scVideoHead #scVideoBack svg{display:block}',
-      '#scVideoStage{position:relative;flex:1 1 auto;min-height:0;display:grid;place-items:center;border-radius:18px;',
-      'overflow:hidden;background:#000;border:1px solid rgba(255,255,255,.09);box-shadow:0 24px 60px rgba(0,0,0,.55);',
-      'touch-action:manipulation}',
-      '#scVideoEl{max-width:100%;max-height:100%;width:auto;height:auto;background:#000;display:block}',
-      '#scVideoAuxEl{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0}',
-      '#scVideoBig{position:absolute;width:88px;height:88px;border-radius:999px;display:none;place-items:center;',
-      'border:1px solid rgba(255,255,255,.34);cursor:pointer;padding:0;color:#fff;',
-      'background:radial-gradient(120% 120% at 32% 22%, rgba(255,255,255,.34), rgba(255,255,255,.08) 44%, rgba(0,0,0,.34));',
-      '-webkit-backdrop-filter:blur(16px) saturate(1.35);backdrop-filter:blur(16px) saturate(1.35);',
-      'box-shadow:0 18px 46px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.42),',
-      'inset 0 -10px 24px rgba(0,0,0,.22), 0 0 36px color-mix(in srgb, var(--coral) 32%, transparent);',
-      'transition:transform .16s ease}',
+      '#scVideoBig{position:absolute;left:50%;top:50%;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:999px;display:none;place-items:center;',
+      'border:1px solid rgba(255,255,255,.22);cursor:pointer;padding:0;color:#fff;z-index:3;',
+      'background:rgba(18,18,18,.55);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);',
+      'box-shadow:0 10px 30px rgba(0,0,0,.45);transition:transform .14s ease}',
       '#scVideoBig.on{display:grid}',
-      '#scVideoBig::before{content:"";position:absolute;inset:-7px;border-radius:999px;pointer-events:none;',
-      'border:1.5px solid color-mix(in srgb, var(--coral) 58%, transparent);animation:scVripple 2.6s ease-out infinite}',
-      '@keyframes scVripple{0%{transform:scale(.9);opacity:.8}70%{transform:scale(1.16);opacity:0}100%{opacity:0}}',
-      '#scVideoBig svg{width:30px;height:30px;margin-left:5px;filter:drop-shadow(0 3px 10px rgba(0,0,0,.5))}',
+      '#scVideoBig svg{width:28px;height:28px;margin-left:4px;display:block}',
       '#scVideoBig:active{transform:scale(.94)}',
-      '#scVideoSpin{position:absolute;width:32px;height:32px;border-radius:999px;border:3px solid rgba(255,255,255,.16);',
-      'border-top-color:var(--coral);animation:scVspin .9s linear infinite;display:none}',
+      '#scVideoSpin{position:absolute;left:50%;top:50%;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:999px;border:3px solid rgba(255,255,255,.2);',
+      'border-top-color:#fff;animation:scVspin .85s linear infinite;display:none;z-index:3}',
       '#scVideoSpin.on{display:block}',
       '@keyframes scVspin{to{transform:rotate(360deg)}}',
-      '#scVideoSay{position:absolute;left:0;right:0;bottom:0;padding:12px 14px 64px;font-size:11.5px;line-height:1.5;',
-      'color:#d9e8e4;background:linear-gradient(0deg, rgba(0,0,0,.82), rgba(0,0,0,0));display:none;text-align:left}',
+      '#scVideoSay{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 168px);transform:translateX(-50%);z-index:5;',
+      'max-width:86%;padding:10px 14px;border-radius:14px;background:rgba(10,10,10,.72);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);',
+      'font-size:12px;line-height:1.45;color:#fff;text-align:center;display:none;pointer-events:none}',
       '#scVideoSay.on{display:block}',
-      // THE COVER. A song with no music video is not a black rectangle: its own art,
-      // blurred behind itself, and one line saying what it is.
-      '#scVideoCover{position:absolute;inset:0;display:none;place-items:center;overflow:hidden}',
+      '#scVideoCover{position:absolute;inset:0;display:none;place-items:center;overflow:hidden;z-index:1}',
       '#scVideoCover.on{display:grid}',
-      '#scVideoCover .sv-cbg{position:absolute;inset:-24px;background-position:center;background-size:cover;',
-      'filter:blur(28px) saturate(1.15) brightness(.5);transform:scale(1.12)}',
-      '#scVideoCover .sv-cwrap{position:relative;display:grid;justify-items:center;gap:14px;padding:18px;text-align:center}',
-      '#scVideoCover img{width:min(58%,232px);aspect-ratio:1/1;object-fit:cover;border-radius:16px;display:block;',
-      'border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 44px rgba(0,0,0,.5);background:rgba(255,255,255,.05)}',
+      '#scVideoCover .sv-cbg{position:absolute;inset:-30px;background-position:center;background-size:cover;filter:blur(34px) saturate(1.1) brightness(.42);transform:scale(1.15)}',
+      '#scVideoCover .sv-cwrap{position:relative;display:grid;justify-items:center;gap:16px;padding:20px 20px 130px;text-align:center}',
+      '#scVideoCover img{width:min(62%,248px);aspect-ratio:1/1;object-fit:cover;border-radius:18px;display:block;border:1px solid rgba(255,255,255,.12);box-shadow:0 20px 50px rgba(0,0,0,.55);background:rgba(255,255,255,.05)}',
       '#scVideoCover img.none{width:min(46%,176px);opacity:.45}',
-      '#scVideoCover span{font-size:10.5px;line-height:1.5;letter-spacing:.4px;color:#cfe6e1;opacity:.86;max-width:250px}',
-      // 90.5 - A SONG WITH NO FILM KEEPS ITS TRANSPORT. The bar used to leave the screen
-      // with the picture, so a song whose video was not found had no play/pause, no seek
-      // and no clock at all - the tab was a cover and nothing else. Only the film and the
-      // two buttons that need a picture (HD+, landscape) step aside now.
+      '#scVideoCover span{font-size:11.5px;line-height:1.5;color:rgba(255,255,255,.72);max-width:260px}',
       '#scVideoStage.sc-vcover #scVideoEl,#scVideoStage.sc-vcover #scVideoSpin,',
       '#scVideoStage.sc-vcover #scVideoBig,#scVideoStage.sc-vcover #scVideoBoost,',
       '#scVideoStage.sc-vcover #scVideoLand{display:none}',
       '#scVideoStage.sc-vcover #scVideoCover .sv-cwrap{padding-bottom:74px}',
-      // A size this phone has already refused has to look like it, or it reads as an
-      // offer and the list is a list of sizes that do not work.
-      '.sv-qr.off{opacity:.42}',
-      '.sv-qr.off b{color:var(--ink-dim);font-weight:600}',
-      // The quality list. A frosted card that opens above the transport, so the
-      // picture is never covered by the thing that describes it.
-      '#scVideoQ{position:absolute;right:9px;bottom:66px;z-index:6;width:min(278px, calc(100% - 18px));display:none;',
-      'box-sizing:border-box;padding:8px;border-radius:16px;border:1px solid rgba(255,255,255,.14);',
-      'background:rgba(8,18,18,.93);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);',
-      'box-shadow:0 22px 50px rgba(0,0,0,.55);max-height:min(60%,340px);overflow:auto}',
+      '#scVideoQ{position:absolute;right:12px;bottom:calc(env(safe-area-inset-bottom) + 92px);z-index:6;width:min(300px, calc(100% - 24px));display:none;',
+      'box-sizing:border-box;padding:8px;border-radius:16px;border:1px solid rgba(255,255,255,.12);background:rgba(18,18,20,.96);',
+      '-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 18px 44px rgba(0,0,0,.55);max-height:min(56%,340px);overflow:auto}',
       '#scVideoQ.on{display:block;animation:scVqIn .16s ease-out}',
       '@keyframes scVqIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
-      '#scVideoQ .sv-qh{font-size:9px;letter-spacing:1.4px;color:var(--ink-dim);padding:2px 8px 7px;font-weight:700}',
+      '#scVideoQ .sv-qh{font-size:9px;letter-spacing:1.4px;color:rgba(255,255,255,.55);padding:2px 8px 7px;font-weight:700;text-transform:uppercase}',
       '#scVideoQList{display:flex;flex-direction:column;gap:2px}',
-      '.sv-qr{display:grid;grid-template-columns:1fr auto;grid-template-areas:"t c" "s c";text-align:left;gap:0 8px;',
-      'border:0;background:transparent;border-radius:11px;padding:8px 9px;color:var(--ink);cursor:pointer;',
-      'font-family:inherit;width:100%}',
-      '.sv-qr b{grid-area:t;font-size:13px;font-weight:650;letter-spacing:.2px;line-height:1.2}',
-      '.sv-qr i{grid-area:s;font-style:normal;font-size:9.5px;color:var(--ink-dim);margin-top:3px;line-height:1.3}',
-      '.sv-qr .sv-qc{grid-area:c;align-self:center;color:var(--coral);display:none}',
-      '.sv-qr.cur{background:color-mix(in srgb, var(--coral) 14%, transparent)}',
+      '.sv-qr{display:grid;grid-template-columns:1fr auto;grid-template-areas:"t c" "s c";text-align:left;gap:0 8px;border:0;background:transparent;border-radius:11px;padding:9px 10px;color:#fff;cursor:pointer;font-family:inherit;width:100%}',
+      '.sv-qr b{grid-area:t;font-size:13px;font-weight:600;letter-spacing:.2px;line-height:1.2}',
+      '.sv-qr i{grid-area:s;font-style:normal;font-size:10px;color:rgba(255,255,255,.55);margin-top:3px;line-height:1.35}',
+      '.sv-qr .sv-qc{grid-area:c;align-self:center;color:#fff;display:none}',
+      '.sv-qr.cur{background:rgba(255,255,255,.10)}',
       '.sv-qr.cur .sv-qc{display:block}',
-      '.sv-qr.cur b{color:var(--coral)}',
+      '.sv-qr.cur b{color:#fff}',
+      '.sv-qr.off{opacity:.42}',
       '.sv-qr:active{transform:scale(.99)}',
-      '#scVideoQ .sv-qn{padding:8px 8px 2px;font-size:9px;line-height:1.45;color:var(--ink-dim);opacity:.82;',
-      'border-top:1px solid rgba(255,255,255,.07);margin-top:6px;display:none}',
-      '#scVideoCtl{position:absolute;left:9px;right:9px;bottom:9px;display:flex;align-items:center;gap:10px;',
-      'box-sizing:border-box;padding:7px 10px 7px 7px;border-radius:999px;border:1px solid rgba(255,255,255,.13);',
-      'background:rgba(6,14,14,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);z-index:4}',
-      '#scVideoPlay{width:42px;height:42px;border-radius:999px;border:0;display:grid;place-items:center;',
-      'background:linear-gradient(145deg, #FFB478, #FF7A55);color:#2A1206;cursor:pointer;flex:0 0 auto;padding:0;',
-      'box-shadow:0 6px 16px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.45);transition:transform .12s}',
+      '#scVideoQ .sv-qn{padding:8px 8px 3px;font-size:10px;line-height:1.45;color:rgba(255,255,255,.55);border-top:1px solid rgba(255,255,255,.08);margin-top:6px;display:none}',
+      '#scVideoCtl{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;',
+      'padding:54px 14px calc(env(safe-area-inset-bottom) + 12px);',
+      'background:linear-gradient(0deg, rgba(0,0,0,.86), rgba(0,0,0,.40) 55%, transparent);',
+      'transition:opacity .25s ease, transform .25s ease}',
+      '#scVideoPlay{width:44px;height:44px;border-radius:999px;border:0;display:grid;place-items:center;background:#fff;color:#000;cursor:pointer;flex:0 0 auto;padding:0;',
+      'box-shadow:0 6px 18px rgba(0,0,0,.35);transition:transform .12s}',
       '#scVideoPlay:active{transform:scale(.94)}',
-      // The progress line is a handle: a 26px touch area around a 4px line, a dot
-      // that says where the finger is, and no width transition while dragging.
-      '#scVideoProg{position:relative;flex:1 1 auto;min-width:44px;height:4px;border-radius:999px;margin:9px 0;',
-      'background:rgba(255,255,255,.18);cursor:pointer;touch-action:none}',
+      '#scVideoPlay svg{display:block}',
+      '#scVideoProg{order:-1;position:relative;flex:1 0 100%;min-width:44px;height:4px;border-radius:999px;margin:0 4px 10px;',
+      'background:rgba(255,255,255,.24);cursor:pointer;touch-action:none}',
       '#scVideoProg::before{content:"";position:absolute;left:-6px;right:-6px;top:-11px;bottom:-11px;border-radius:999px}',
-      '#scVideoFill{position:absolute;top:0;bottom:0;left:0;width:0;border-radius:999px;background:var(--coral);',
-      'transition:width .25s linear;pointer-events:none}',
+      '#scVideoFill{position:absolute;top:0;bottom:0;left:0;width:0;border-radius:999px;background:#fff;transition:width .25s linear;pointer-events:none}',
       '#scVideoProg.sc-vseek #scVideoFill{transition:none}',
-      '#scVideoThumb{position:absolute;top:50%;left:0;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:999px;',
-      'background:#fff;opacity:.82;box-shadow:0 1px 5px rgba(0,0,0,.55);transition:opacity .2s,transform .14s;pointer-events:none}',
-      '#scVideoProg.sc-vseek #scVideoThumb{opacity:1;transform:scale(1.28)}',
-      '#scVideoClock{font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:.4px;color:#cfe6e1;',
-      'white-space:nowrap;flex:0 0 auto}',
-      '#scVideoCtl .sv-mini{height:30px;border-radius:999px;border:1px solid rgba(255,255,255,.16);padding:0 10px;',
-      'background:rgba(255,255,255,.06);color:#cfe6e1;font-size:9px;font-weight:700;letter-spacing:.6px;',
-      'cursor:pointer;flex:0 0 auto}',
+      '#scVideoThumb{position:absolute;top:50%;left:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:999px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.55);transition:opacity .2s,transform .14s;pointer-events:none}',
+      '#scVideoProg.sc-vseek #scVideoThumb{transform:scale(1.35)}',
+      '#scVideoClock{font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.3px;color:rgba(255,255,255,.82);white-space:nowrap;flex:0 0 auto;margin-right:auto}',
+      '#scVideoCtl .sv-mini{height:34px;min-width:34px;border-radius:999px;border:0;padding:0 11px;background:rgba(255,255,255,.10);color:#fff;font-size:10px;font-weight:700;letter-spacing:.7px;cursor:pointer;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center}',
       '#scVideoCtl .sv-mini:active{transform:scale(.95)}',
-      '#scVideoCtl .sv-icon{width:34px;padding:0;display:grid;place-items:center}',
-      '#scVideoCtl .sv-icon.on{color:var(--coral);border-color:color-mix(in srgb, var(--coral) 55%, transparent);',
-      'background:color-mix(in srgb, var(--coral) 14%, transparent)}',
-      '#scVideoFoot{padding:9px 6px 0;font-size:10px;line-height:1.4;color:var(--ink-dim);opacity:.85;',
-      'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      // Landscape. The stage takes the glass, the header becomes a floating row
-      // over the picture, and the transport stays where a thumb expects it.
+      '#scVideoCtl .sv-icon{width:36px;padding:0;display:grid;place-items:center}',
+      '#scVideoCtl .sv-icon svg{display:block}',
+      '#scVideoCtl #scVideoBoost{display:none}',
+      '#scVideoFoot{position:absolute;left:18px;right:18px;bottom:calc(env(safe-area-inset-bottom) + 132px);z-index:5;font-size:10.5px;line-height:1.4;color:rgba(255,255,255,.72);',
+      'text-align:center;text-shadow:0 1px 5px rgba(0,0,0,.85);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;transition:opacity .25s ease}',
+      '#scVideoBackdrop.sc-vidle #scVideoHead{opacity:0;pointer-events:none;transform:translateY(-8px)}',
+      '#scVideoBackdrop.sc-vidle #scVideoCtl{opacity:0;pointer-events:none;transform:translateY(10px)}',
+      '#scVideoBackdrop.sc-vidle #scVideoFoot,#scVideoBackdrop.sc-vidle #scVideoSay{opacity:0}',
+      '#scVideoBackdrop.sc-vidle #scVideoQ{display:none}',
       '#scVideoBackdrop.sc-vwide{padding:0;background:#000;background-image:none}',
       '#scVideoBackdrop.sc-vwide #scVideoStage{position:fixed;inset:0;border:0;border-radius:0;box-shadow:none}',
       '#scVideoBackdrop.sc-vwide #scVideoEl{width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}',
       '#scVideoBackdrop.sc-vwide #scVideoHead{position:absolute;z-index:7;top:calc(env(safe-area-inset-top) + 8px);',
-      'left:calc(env(safe-area-inset-left) + 10px);right:calc(env(safe-area-inset-right) + 10px);padding:0;justify-content:flex-end}',
+      'left:calc(env(safe-area-inset-left) + 10px);right:calc(env(safe-area-inset-right) + 10px);padding:0;background:none;justify-content:flex-end}',
       '#scVideoBackdrop.sc-vwide #scVideoHead .sv-t{display:none}',
       '#scVideoBackdrop.sc-vwide #scVideoCtl{left:calc(env(safe-area-inset-left) + 14px);',
-      'right:calc(env(safe-area-inset-right) + 14px);bottom:calc(env(safe-area-inset-bottom) + 12px)}',
+      'right:calc(env(safe-area-inset-right) + 14px);bottom:calc(env(safe-area-inset-bottom) + 12px);padding:0;background:none}',
       '#scVideoBackdrop.sc-vwide #scVideoQ{right:calc(env(safe-area-inset-right) + 14px);',
       'bottom:calc(env(safe-area-inset-bottom) + 70px);max-height:72%}',
       '#scVideoBackdrop.sc-vwide #scVideoFoot{display:none}',
-      '#scVideoBackdrop.sc-vwide #scVideoSay{padding-bottom:78px}',
-      // The scrim under the transport, so the line reads over a bright shot.
+      '#scVideoBackdrop.sc-vwide #scVideoSay{padding-bottom:0;bottom:calc(env(safe-area-inset-bottom) + 96px)}',
       '#scVideoBackdrop.sc-vwide #scVideoStage::after{content:"";position:absolute;left:0;right:0;bottom:0;height:132px;',
       'pointer-events:none;z-index:2;transition:opacity .32s ease;',
       'background:linear-gradient(0deg, rgba(0,0,0,.62), rgba(0,0,0,.22) 46%, transparent)}',
-      // Idle. Two seconds after the last touch the transport, the title row and
-      // the size chip leave the glass together, and a tap brings them back.
-      '#scVideoBackdrop.sc-vwide #scVideoHead,#scVideoBackdrop.sc-vwide #scVideoCtl{',
-      'transition:opacity .32s ease,transform .32s ease}',
+      '#scVideoBackdrop.sc-vwide #scVideoHead,#scVideoBackdrop.sc-vwide #scVideoCtl{transition:opacity .32s ease,transform .32s ease}',
       '#scVideoBackdrop.sc-vwide.sc-vidle #scVideoHead{opacity:0;pointer-events:none;transform:translateY(-8px)}',
       '#scVideoBackdrop.sc-vwide.sc-vidle #scVideoCtl{opacity:0;pointer-events:none;transform:translateY(10px)}',
       '#scVideoBackdrop.sc-vwide.sc-vidle #scVideoStage::after{opacity:0}',
       '#scVideoBackdrop.sc-vwide.sc-vidle #scVideoQ{display:none}',
-      '@media (orientation:landscape){#scVideoHead{padding-bottom:6px} #scVideoStage{border-radius:14px}',
-      '#scVideoFoot{display:none} #scVideoSay{padding-bottom:52px} #scVideoBig{width:76px;height:76px}}',
-      // THE PICTURE IS UPSCALED. The frames are drawn into a canvas that is the
-      // stage's own pixel grid; the element underneath keeps playing but is not what
-      // is looked at while the sharpened copy is up.
-      '#scVideoFx{position:absolute;inset:0;width:100%;height:100%;display:none;background:#000;pointer-events:none;z-index:3}',
+      '@media (orientation:landscape){#scVideoHead{padding-bottom:26px} #scVideoFoot{display:none} #scVideoBig{width:68px;height:68px;margin:-34px 0 0 -34px}}',
+      '#scVideoFx{position:absolute;inset:0;width:100%;height:100%;display:none;background:#000;pointer-events:none;z-index:1}',
       '#scVideoStage.sc-vfx #scVideoFx{display:block}',
       '#scVideoStage.sc-vfx #scVideoEl{opacity:0}',
       '#scVideoStage.sc-vcover #scVideoFx{display:none}',
-      '#scVideoBoost{width:34px;padding:0;font-size:9px;letter-spacing:.4px;font-weight:700}',
-      // THE MINI BAR STEPS ASIDE IN PORTRAIT TOO. A tap on the picture is what brings
-      // it back; the header - back, sizes, close - stays, because it is not the film.
-      '#scVideoBackdrop:not(.sc-vwide) #scVideoCtl{transition:opacity .3s ease,transform .3s ease}',
-      '#scVideoBackdrop.sc-vidle:not(.sc-vwide) #scVideoCtl{opacity:0;pointer-events:none;transform:translateY(10px)}',
       'body.sc-video-open{overflow:hidden}'
     ].join('');
     document.head.appendChild(st);
@@ -25005,7 +24958,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     });
     // A touch anywhere wakes the transport; in landscape the two-second walk off
     // the glass starts again from that touch.
-    d.addEventListener('pointerdown', function(){ scVideoIdleWake(); }, true);
+    d.addEventListener('pointerdown', function(){ scVideoState.tapIdleWas = !!scVideoState.idleOn; scVideoIdleWake(); }, true);
     scVideoWireSeek();
 
     var v = scVideoEl('scVideoEl');
@@ -25084,6 +25037,31 @@ function startLyricsAutoScroll(keepPos, noReset) {
         // plays the whole thing rather than opening on its last frame.
         scVideoState.hold = true;
         scVideoPosClear();
+        // 95.6.2 - THE SONG RUNS THE WHOLE LENGTH. A film that ends before the song
+        // hands the sound back to the song at the second the film reached, instead of
+        // leaving the rest of the song silent behind the last frame.
+        if(!scVideoState.bg && scVideoState.audioMode !== 'song'){
+          var _endAt = (isFinite(v.duration) && v.duration > 0) ? Number(v.duration) : 0;
+          var _songEnd = 0;
+          try{ _songEnd = scVideoSongLen(); }catch(_eEndLen){ _songEnd = 0; }
+          if(_endAt > 0 && _songEnd > _endAt + 1.0){
+            var _endA = scVideoAudioEl();
+            scVideoState.audioMode = 'song';
+            scVideoOwnSound(false);
+            scVideoState.hold = false;
+            scVideoState.endedFilm = 1;
+            scVideoBig(false);
+            try{
+              if(_endA){
+                _endA.currentTime = _endAt;
+                try{ _endA.muted = false; }catch(_eEndMute){}
+                var _ep = _endA.play(); if(_ep && _ep.catch) _ep.catch(function(){});
+              }
+            }catch(_eEndPlay){}
+            scVideoFoot('The video ended at ' + scVideoMMSS(_endAt) + ' - the song plays on.');
+            scVideoTickStart();
+          }
+        }
       });
       v.addEventListener('error', scVideoFailed);
     }
@@ -25207,7 +25185,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     if(!b) return;
     // WITH NO FILM THE SONG IS THE SOUND, so it is what the round button describes.
     var live;
-    if(scVideoState.coverOn){
+    if(scVideoState.coverOn || (scVideoState.endedFilm && scVideoState.audioMode === 'song')){
       var ba = scVideoAudioEl();
       live = !!(ba && !ba.paused);
     } else live = !!(v && v.src && !v.paused);
@@ -25223,7 +25201,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // the cover is the picture and the song is the sound, so the bar counts the song.
   function scVideoSpan(){
     var v = scVideoEl('scVideoEl'), a = scVideoAudioEl();
-    var song = !!(scVideoState.coverOn && a);
+    var song = !!((scVideoState.coverOn || (scVideoState.endedFilm && scVideoState.audioMode === 'song')) && a);
     var at = song ? (Number(a.currentTime) || 0) : (v ? (Number(v.currentTime) || 0) : 0);
     var dur = 0;
     if(song){
@@ -26118,7 +26096,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
           if(!cands || !cands.length) return [];
           var picked = scVideoRank(cands.slice(0, 12), t);
           return picked.slice(0, 6).map(function(c){
-            return { videoId: String(c.videoId || ''), title: String(c.title || ''), owner: String(c.owner || '') };
+            return { videoId: String(c.videoId || ''), title: String(c.title || ''), owner: String(c.owner || ''), duration: Number(c.duration) || 0 };
           }).filter(function(c){ return !!c.videoId && c.videoId.indexOf('ia:') !== 0; });
         })
         .catch(function(){ return []; });
@@ -26147,9 +26125,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // ON UNLESS SAID OTHERWISE: the report that asked for this asked for a better picture
   // without having to find a switch first.
   function scVideoFxOn(){
+    // 95.6.2 - OFF UNLESS ASKED FOR. Drawing every frame through a canvas is a
+    // second decode pass on the phone; the plain film element plays smoother and
+    // stays in step with its sound. A saved '1' still turns it on.
     var raw = scVideoFxPref();
-    if(raw === null || raw === '') return true;
-    return String(raw) !== '0';
+    return String(raw || '') === '1';
   }
   function scVideoFxCanvas(){
     if(scVideoFxCv) return scVideoFxCv;
@@ -26815,7 +26795,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     var at = hadSrc ? (Number(v.currentTime) || 0) : null;
     var switching = !!(hadSrc && scVideoState.rung && scVideoState.rung.h !== rung.h);
     // A size change is not a play button: a picture that was paused stays paused.
-    scVideoState.wasPlaying = hadSrc ? !v.paused : true;
+    scVideoState.wasPlaying = hadSrc ? !v.paused : (scVideoState.openPlaying !== false);
     scVideoState.rung = rung;
     scVideoState.pick = { url: rung.url, mime: rung.mime, size: rung.size };
     scVideoAiSchedule();
@@ -26825,9 +26805,18 @@ function startLyricsAutoScroll(keepPos, noReset) {
     // in the element the app can filter. A one-stream row is only heard directly when
     // there is no audio row at all to pair it with.
     scVideoState.audioMode = rung.audioUrl ? 'aux' : (rung.muxed ? 'video' : 'song');
+    scVideoState.endedFilm = 0;
     scVideoState.voiceOne = !!rung.audioOne;
     scVideoVoiceReset();
     scVideoState.resumeAt = at;
+    // 95.6.2 - THE LOOKUP TOOK TIME. When the film first attaches while the song is
+    // still playing, it opens on the song's second now, not the second the search
+    // began on - so the picture and the sound start together.
+    if(at == null && scVideoState.openPlaying !== false){
+      var _nowAt = 0;
+      try{ _nowAt = scVideoSongTime(); }catch(_eNowAt){ _nowAt = 0; }
+      if(_nowAt > 0.5){ scVideoState.resumeAt = _nowAt; scVideoState.filmAt = _nowAt; }
+    }
     scVideoQualityMark();
     scVideoFoot((rung.muxed
       ? 'This stream carries its own sound - the song waits where you left it.'
@@ -27347,14 +27336,19 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // do. A running picture is never stopped by a tap now; a stopped picture still starts
   // on one, because that is what the big drawn button is asking for.
   function scVideoPictureTap(){
-    // ONLY THE BAR. A tap on the film used to reach the play/pause, so looking at the
-    // picture stopped it; it brings the mini bar back and does nothing else. Play and
-    // pause belong to the round button, and to the big drawn button over a still.
-    // 85.3.19 - THE BAR IS THE WHOLE ANSWER, IN PORTRAIT AS WELL AS ON THE GLASS. The bar is
-    // made visible here rather than only being marked awake, so a tap while it is already
-    // up is still a tap that does nothing to the film.
-    scVideoIdleWake();
+    // 95.6.2 - A TAP SHOWS OR HIDES THE CONTROLS AND NOTHING ELSE. A running film
+    // with its controls up hides them on a tap; a hidden bar comes back on one; a
+    // paused film keeps its controls up. The film is never paused by a tap.
     var d = scVideoEl('scVideoBackdrop');
+    var v = scVideoEl('scVideoEl');
+    var wasIdle = !!scVideoState.tapIdleWas;
+    scVideoState.tapIdleWas = false;
+    if(!wasIdle && d && d.classList && !scVideoState.coverOn && v && v.src && !v.paused && !scVideoState.hold){
+      scVideoIdleStop();
+      scVideoIdleMark(true);
+      return;
+    }
+    scVideoIdleWake();
     if(d && d.classList) d.classList.remove('sc-vidle');
     scVideoBarState();
   }
@@ -27363,7 +27357,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     var v = scVideoEl('scVideoEl');
     // A SONG WITH NO FILM HAS NO PICTURE TO TOGGLE. In cover mode the round button is the
     // deck's own play/pause, because the song is the thing that is playing.
-    if(scVideoState.coverOn){
+    if(scVideoState.coverOn || (scVideoState.endedFilm && scVideoState.audioMode === 'song')){
       var ca = scVideoAudioEl();
       if(ca){ if(ca.paused) scVideoSong(true); else scVideoSong(false); }
       scVideoBarState();
@@ -27477,6 +27471,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     var wasSounding = !!scVideoState.songWasPlaying;
     scVideoOwnSound(false);
     scVideoState.songWasPlaying = false;
+    scVideoState.openPlaying = wasSounding;
     if(wasSounding) scVideoSong(true);
     scVideoStart(t);
     return true;
@@ -27579,7 +27574,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
             // A real gap - a buffered picture, a seek, a size change - is jumped.
             try{ s.currentTime = vt2; }catch(_eSync){ }
             try{ s.playbackRate = 1; }catch(_eSyncR){ }
-          } else if(Math.abs(d) > 0.1){
+          } else if(Math.abs(d) > 0.06){
             // A HAIR, NOT A DETUNE. Two elements run at very slightly different rates, so
             // the voice is allowed to run a hair fast or slow until it sits on the frame -
             // and a hair is two percent, because this element is the music: the old eight
@@ -27608,9 +27603,14 @@ function startLyricsAutoScroll(keepPos, noReset) {
       // ONLY A SONG THAT WAS PAUSED BY SOMEBODY STOPS THE PICTURE. A song that has simply
       // reached its end is not a request to stop a film that is still playing.
       var songDur = Number(a.duration) || 0;
-      var songEnd = songDur > 0 && (Number(a.currentTime) || 0) >= (songDur - 0.6);
+      var songAt = Number(a.currentTime) || 0;
+      var songEnd = songDur > 0 && songAt >= (songDur - 0.6);
       if(a.paused && !songEnd){ if(!v.paused){ try{ v.pause(); }catch(_ePause){} } }
-      else if(v.paused && !scVideoState.blocked){ scVideoPlayAttempt(); }
+      else if(v.paused && !scVideoState.blocked && !v.ended){ scVideoPlayAttempt(); }
+      // 95.6.2 - THE PICTURE FOLLOWS THE SONG WHEN THE SONG IS THE SOUND.
+      else if(!a.paused && !v.paused && !v.ended && Math.abs((Number(v.currentTime) || 0) - songAt) > 0.5){
+        try{ v.currentTime = songAt; }catch(_eSongSeek){}
+      }
     }catch(_eSync2){}
     scVideoClock();
   }
@@ -27620,7 +27620,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     scVideoState.tick = setInterval(function(){
       if(!scVideoState.open) return;
       scVideoSync(false);
-    }, scVideoState.audioMode === 'aux' ? 500 : 900);
+    }, scVideoState.audioMode === 'aux' ? 250 : 500);
   }
   function scVideoTickStop(){
     if(scVideoState.tick){ clearInterval(scVideoState.tick); scVideoState.tick = null; }
@@ -28015,6 +28015,13 @@ function startLyricsAutoScroll(keepPos, noReset) {
     // song, so whichever upload the search chose this time opens on the same second - and
     // `hold` starts clear, because entering the tab is a request for the film.
     scVideoState.filmAt = scVideoPosRead();
+    // 95.6.2 - START WHERE THE SONG IS. When the song is past its start the film
+    // opens on the second the song has reached, so the picture and the sound begin
+    // together; the remembered film second stays the fallback for a song at 0:00.
+    var _songAt = Number(scVideoState.openedAt) || 0;
+    if(!(_songAt > 0.5)) _songAt = scVideoSongTime();
+    if(_songAt > 0.5) scVideoState.filmAt = _songAt;
+    scVideoState.endedFilm = 0;
     scVideoState.hold = false;
     scVideoState.posSaved = 0;
     // EVERY FILM IS MEASURED AGAIN. A size too slow for one recording says nothing about the
@@ -28209,6 +28216,22 @@ function startLyricsAutoScroll(keepPos, noReset) {
           if(shortFilm) return noFullFilm();
           scVideoFoot(offNote + ', and the search found nothing better.');
           return apply();
+        }
+        // 95.6.2 - THE UPLOAD THAT RUNS THE WHOLE SONG COMES FIRST.
+        var _sl = 0;
+        try{ _sl = scVideoSongLen(); }catch(_eWholeLen){ _sl = 0; }
+        if(_sl > 0 && list.length > 1){
+          var _best = -1, _gap = 1e9;
+          for(var _bi = 0; _bi < list.length; _bi++){
+            var _bd = Number(list[_bi].duration) || 0;
+            if(!(_bd > 0)) continue;
+            var _bg = Math.abs(_bd - _sl);
+            if(_bg < _gap){ _gap = _bg; _best = _bi; }
+          }
+          if(_best > 0 && _gap <= Math.max(8, _sl * 0.06)){
+            var _first = list[_best];
+            list = [_first].concat(list.slice(0, _best), list.slice(_best + 1));
+          }
         }
         scVideoState.cands = list;
         scVideoState.ci = 0;
@@ -28568,6 +28591,15 @@ function startLyricsAutoScroll(keepPos, noReset) {
     // film even where the song was the sound under it, so the two clocks are no longer one and
     // seating the song on the picture's second would move a song that never moved.
     scVideoParkSong(stopAt, true);
+    // 95.6.2 - AND THE SONG RESTS WHERE THE FILM STOPPED, so a play from the deck
+    // continues the song from the second the picture was on.
+    var _restA = scVideoAudioEl();
+    if(_restA && stopAt > 0.5){
+      var _restDur = 0;
+      try{ _restDur = (isFinite(_restA.duration) && _restA.duration > 0) ? Number(_restA.duration) : 0; }catch(_eRestDur){ _restDur = 0; }
+      var _restTo = (_restDur > 1 && stopAt > _restDur - 0.5) ? Math.max(0, _restDur - 0.5) : stopAt;
+      try{ _restA.currentTime = _restTo; }catch(_eRestSeat){}
+    }
     scVideoVoiceReset();
     try{ if(scVideoState.blobUrl) URL.revokeObjectURL(scVideoState.blobUrl); }catch(_eRev2){}
     scVideoState.blobUrl = '';
@@ -28636,6 +28668,9 @@ function startLyricsAutoScroll(keepPos, noReset) {
       scVideoClock();
       return;
     }
+    // 95.6.2 - THE FILM OPENS ON THE SONG'S SECOND, AND ONLY PLAYS IF THE SONG WAS.
+    var _oa = scVideoAudioEl();
+    scVideoState.openPlaying = !!(_oa && !_oa.paused);
     scVideoTitle(t.title || 'Music video', t.artist || '');
     scVideoStart(t);
   }
@@ -29853,7 +29888,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '95.6.1';
+  const APP_VERSION = '95.6.2';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -30537,6 +30572,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+    { version: '95.6.2', date: 'December 31, 2026', title: 'Quiet update', silent: true, items: [] },
   { version: '95.6.1', date: 'December 31, 2026', title: 'Artists are separated with commas, never slashes', items: [
       'Artists that came joined with a slash, like "Artist One / Artist Two", are now written and shown as "Artist One, Artist Two" so each name is counted as its own artist in Top artists and stats.',
       'Songs already in your library are fixed the first time the app opens after this update.',
