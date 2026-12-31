@@ -5,6 +5,18 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 95.6.1
+
+- Artists that came joined with a slash, like "Artist One / Artist Two", are now written and shown as "Artist One, Artist Two" so each name is counted as its own artist in Top artists and stats.
+- Songs already in your library are fixed the first time the app opens after this update.
+- Editing a song, renaming an album and importing files now use the same comma rule.
+
+## 95.6.0
+
+- Take your headphones off and the song pauses. Put them back on and it carries on from the same second, like Spotify, even after a short or long pause.
+- Opening SideCut no longer reloads the page while a song is waiting on the player, so your pause and resume is not wiped.
+- The headphone detection uses the phone's own headphone connection and needs the newest Android build. The page half arrives over the air now.
+
 ## 95.5.0
 
 - SideCut Link now has a Sync both ways button. Create a sync link on one device and open it on the other: both devices send their songs, covers, playlists, albums, stats and settings to each other, and both end up with the same library.

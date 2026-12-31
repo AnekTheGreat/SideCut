@@ -71,11 +71,18 @@ APP_ID = 'com.SideCut.myapp'
 
 PLUGIN_JAVA = """package %s;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -104,6 +111,16 @@ public class SideCutAudioFocusPlugin extends Plugin {
     // and the audio mode are read; neither needs a permission.
     private boolean ducking = false;
     private String lastFocus = "none";
+    // 95.6 - THE HEADPHONES COME OFF AND GO BACK ON. The page cannot hear a
+    // headphone unplug or a Bluetooth reconnect on its own, so the plugin watches
+    // the audio route (ACTION_AUDIO_BECOMING_NOISY, ACTION_HEADSET_PLUG and the
+    // output device list) and reports headsetChange / headsetState to the page.
+    // No permission is needed to read any of it.
+    private BroadcastReceiver headsetReceiver = null;
+    private AudioDeviceCallback deviceCallback = null;
+    private boolean headsetWatchStarted = false;
+    private boolean headsetConnected = false;
+    private long headsetChangedAt = 0;
 
     private AudioManager manager() {
         if (audioManager == null) {
@@ -157,6 +174,7 @@ public class SideCutAudioFocusPlugin extends Plugin {
                             // not a call, and the page is told which one it is.
                             data.put("comm", commMode());
                             data.put("musicActive", musicActive());
+                            data.put("headset", headsetConnected);
                         } catch (Exception ignored) {
                             // Still report the focus change itself.
                         }
@@ -179,6 +197,139 @@ public class SideCutAudioFocusPlugin extends Plugin {
      * the car and the telephony stack all set this while they own the audio, and no
      * permission is needed to read it.
      */
+    // 95.6 - IS A HEADSET OR A PAIR OF HEADPHONES ON THE PHONE? Wired, Bluetooth
+    // A2DP, USB, LE Audio and hearing aids all count; the built-in speaker does not.
+    // The output device list needs no permission and works on Android 6+.
+    private boolean isHeadsetType(int type) {
+        if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) return true;
+        if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) return true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && type == AudioDeviceInfo.TYPE_USB_HEADSET) return true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && type == AudioDeviceInfo.TYPE_HEARING_AID) return true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && type == AudioDeviceInfo.TYPE_BLE_HEADSET) return true;
+        return false;
+    }
+
+    private boolean detectHeadset() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                AudioManager am = manager();
+                if (am == null) return false;
+                AudioDeviceInfo[] devs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+                if (devs != null) {
+                    for (AudioDeviceInfo d : devs) {
+                        if (d != null && isHeadsetType(d.getType())) return true;
+                    }
+                }
+                return false;
+            }
+            Intent plug = getContext().registerReceiver(null, new IntentFilter(Intent.ACTION_HEADSET_PLUG));
+            return plug != null && plug.getIntExtra("state", 0) == 1;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void notifyHeadset(String event, String reason, boolean connected) {
+        headsetConnected = connected;
+        headsetChangedAt = System.currentTimeMillis();
+        try {
+            JSObject data = new JSObject();
+            data.put("event", event);
+            data.put("reason", reason);
+            data.put("connected", connected);
+            data.put("at", headsetChangedAt);
+            try {
+                data.put("inCall", inCall());
+                data.put("musicActive", musicActive());
+            } catch (Exception ignored) {}
+            notifyListeners("headsetChange", data, false);
+        } catch (Exception ignored) {}
+    }
+
+    private void refreshHeadset(String why) {
+        try {
+            boolean now = detectHeadset();
+            if (now == headsetConnected) return;
+            notifyHeadset(now ? "plug" : "unplug", why, now);
+        } catch (Exception ignored) {}
+    }
+
+    private void startHeadsetWatch() {
+        if (headsetWatchStarted) return;
+        headsetWatchStarted = true;
+        try { headsetConnected = detectHeadset(); } catch (Exception ignored) { headsetConnected = false; }
+        headsetChangedAt = System.currentTimeMillis();
+        try {
+            final Context app = getContext().getApplicationContext();
+            headsetReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    try {
+                        String action = intent == null ? "" : String.valueOf(intent.getAction());
+                        if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(action)) {
+                            // The output is about to change under us (a wired plug pulled,
+                            // Bluetooth gone): pause BEFORE the sound reaches the speaker.
+                            headsetConnected = false;
+                            notifyHeadset("unplug", "becoming-noisy", false);
+                        } else if (Intent.ACTION_HEADSET_PLUG.equals(action)) {
+                            int state = intent.getIntExtra("state", 0);
+                            boolean now = state == 1;
+                            if (now != headsetConnected) notifyHeadset(now ? "plug" : "unplug", "headset-plug", now);
+                        }
+                    } catch (Exception ignored) {}
+                }
+            };
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            filter.addAction(Intent.ACTION_HEADSET_PLUG);
+            filter.setPriority(1000);
+            app.registerReceiver(headsetReceiver, filter);
+        } catch (Exception ignored) {}
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                AudioManager am = manager();
+                if (am != null) {
+                    deviceCallback = new AudioDeviceCallback() {
+                        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+                            refreshHeadset("device-added");
+                        }
+                        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+                            refreshHeadset("device-removed");
+                        }
+                    };
+                    am.registerAudioDeviceCallback(deviceCallback, new Handler(Looper.getMainLooper()));
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void load() {
+        super.load();
+        try { startHeadsetWatch(); } catch (Exception ignored) {}
+    }
+
+    /**
+     * 95.6 - the page asks whether headphones are connected right now (at boot,
+     * after a reload, and when it comes back to the foreground). A missing method
+     * on an older APK means "unknown", and the page then waits for an event.
+     */
+    @PluginMethod
+    public void headsetState(PluginCall call) {
+        JSObject out = new JSObject();
+        try {
+            boolean now = detectHeadset();
+            headsetConnected = now;
+            out.put("connected", now);
+            out.put("at", headsetChangedAt);
+            out.put("inCall", inCall());
+            out.put("musicActive", musicActive());
+        } catch (Exception e) {
+            out.put("connected", false);
+        }
+        call.resolve(out);
+    }
+
     private int mode() {
         try {
             AudioManager am = manager();
@@ -278,6 +429,7 @@ public class SideCutAudioFocusPlugin extends Plugin {
             out.put("comm", commMode());
             out.put("musicActive", musicActive());
             out.put("holding", holdingFocus);
+            out.put("headset", headsetConnected);
         } catch (Exception e) {
             out.put("inCall", false);
             out.put("ringing", false);
