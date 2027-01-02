@@ -5,6 +5,12 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 95.7.2
+
+- Importing a backup now shows a progress card with a bar, the percent and the song it is on, so a large first-time import no longer looks stuck.
+- Install now in the update notification now installs the new build right away, even when a song is playing or paused on the player.
+- The Library now opens on Playlists by default. The three-dot menu in Albums or Playlists can set which view opens on launch.
+
 ## 95.7.1
 
 - The highlight on the active bottom tab now fills the tab and sits flush inside it instead of showing as a circle or oval in the middle.

@@ -660,6 +660,29 @@
     return false;
   }
 
+  // 95.7.2 - INSTALL NOW FROM THE NOTIFICATION BELL. The bell's Install now ran
+  // a fresh network check first; when the boot check had already fetched the
+  // bundle, that check could fail offline or just sit there, and the button
+  // looked dead. A staged bundle is applied here straight away with the same
+  // deliberate force the sheet's own Install now uses (no pause for playback or
+  // a paused song on the player). Returns false when nothing newer is staged, so
+  // the caller can fall back to the normal check.
+  function installStagedNow(){
+    try{
+      if(!IS_NATIVE) return Promise.resolve(false);
+      var U = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorUpdater;
+      if(!U || typeof U.getNextBundle !== 'function' || typeof U.set !== 'function') return Promise.resolve(false);
+      return U.getNextBundle().then(function(nb){
+        if(!nb || !nb.id || !nb.version) return false;
+        var version = String(nb.version);
+        if(version === String(currentVersion())) return false;
+        if(!isNewerBundle(version)) return false;
+        applyStagedNow(U, nb, true);
+        return true;
+      }).catch(function(){ return false; });
+    }catch(_eInst){ return Promise.resolve(false); }
+  }
+
   // Did the user already pick "Install later" for this version? Every onLater
   // handler (and a music-playing deferral) sets sidecut_ota_prompt_<version>.
   function staged(){
@@ -1121,7 +1144,7 @@
           if(o.silent && seen) return man;
           showSheet({
             phase: 'staged', version: man.version, date: man.date || '', notes: man.notes,
-            onNow: function(){ if(applyStagedNow(Updater, nb)) hideSheet(); },
+            onNow: function(){ if(applyStagedNow(Updater, nb, true)) hideSheet(); },
             onLater: function(){ try{ localStorage.setItem(seenKey, '1'); }catch(e){} hideSheet(); toast('Saved for later — installs next time you close the app.', 3500); }
           });
           persistSheet({ version: man.version, notes: man.notes || [], size: man.size || 0, date: man.date || '', phase: 'staged', stagedAt: Date.now() });
@@ -1173,7 +1196,7 @@
             persistSheet({ version: man.version, notes: man.notes || [], size: man.size || 0, date: man.date || '', phase: 'staged', stagedAt: Date.now() });
             showSheet({ phase: 'staged', version: man.version, date: man.date || '', notes: man.notes,
               onNow: async function(){
-                try{ var nb2 = await Updater.getNextBundle(); if(applyStagedNow(Updater, nb2)) hideSheet(); }catch(e){ if(applyStagedNow(Updater, bundle)) hideSheet(); }
+                try{ var nb2 = await Updater.getNextBundle(); if(applyStagedNow(Updater, nb2, true)) hideSheet(); }catch(e){ if(applyStagedNow(Updater, bundle, true)) hideSheet(); }
               },
               onLater: function(){ try{ localStorage.setItem(seenKey, '1'); }catch(e){} hideSheet(); toast('Saved for later — installs next time you close the app.', 3500); } });
             finish(man);
@@ -1227,7 +1250,7 @@
           try{
             var U = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorUpdater;
             var nb = U ? await U.getNextBundle() : null;
-            if(applyStagedNow(U, nb)) hideSheet();
+            if(applyStagedNow(U, nb, true)) hideSheet();
           }catch(e){}
         },
         onLater: function(){ hideSheet(); }
@@ -1295,7 +1318,7 @@
     }catch(_e){}
   }
 
-  window.__SideCutOTA = { IS_NATIVE: IS_NATIVE, checkForUpdate: checkForUpdate, markAppReady: markAppReady, startAutoCheck: startAutoCheck, restoreSheetState: restoreSheetState, staged: staged, neutralizeStaged: neutralizeStaged, isOlderBundle: isOlderBundle, OTA_BASE: OTA_BASE };
+  window.__SideCutOTA = { IS_NATIVE: IS_NATIVE, checkForUpdate: checkForUpdate, markAppReady: markAppReady, startAutoCheck: startAutoCheck, restoreSheetState: restoreSheetState, staged: staged, installStagedNow: installStagedNow, neutralizeStaged: neutralizeStaged, isOlderBundle: isOlderBundle, OTA_BASE: OTA_BASE };
     markAppReadyWhenBooted();
   earlyDirectionGuard();
   if(IS_NATIVE){
