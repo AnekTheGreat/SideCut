@@ -5,6 +5,12 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 95.7.1
+
+- The highlight on the active bottom tab now fills the tab and sits flush inside it instead of showing as a circle or oval in the middle.
+- On the Studio / Tools tab the highlight follows the diagonal all the way to the tab corners, with no odd notch or outline.
+- The same flush highlight now looks right on every theme and both phone and desktop dock sizes.
+
 ## 95.7.0
 
 - When your library is empty, SideCut now opens on one clean startup page with one place to add music. The zero-stat dashboard and the second welcome screen that stacked under it are gone.
