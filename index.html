@@ -9500,9 +9500,10 @@ if(isOpen){ dd.style.display = 'none'; if(chev) chev.textContent = '\u25be'; }
   };
   let hiddenUnsorted = false; // whether the Unsorted tab is hidden
   let currentSort = 'default'; // default | alpha | artist | genre | recent
-  // 85.3.2 - THE LIBRARY OPENS ON ALBUMS. Playlists is one tap away, on the
-  // Playlists tab and on the other half of the Library pill.
-  let libraryMode = 'albums'; // 'playlists' | 'albums'
+  // 95.7.2 - THE LIBRARY OPENS ON PLAYLISTS. Albums stays one tap away, on the
+  // Albums tab and on the other half of the Library pill. The three-dot menu in
+  // either view can set which one opens on launch.
+  let libraryMode = 'playlists'; // 'playlists' | 'albums'
   let reorderMode = false;
 let albumReorderTarget = null; // album name when reordering songs within an album card
   let queue = [];          // track ids, current playback order
@@ -14336,7 +14337,7 @@ $('crossfadeSlider').addEventListener('input', (e) => {
   let sandboxCompactHeader = false;
   let sandboxBigArt = false;
   let sandboxShowAlbum = false;
-  let sandboxDefaultView = 'albums';
+  let sandboxDefaultView = 'playlists';
   // 70.0.5: four items - the add-songs pill left the dock for the header +.
   let actionPillOrder = ['homeBtn', 'libraryBtn', 'discoverBtn', 'studioBtn']; // strip items in default order
   let customQuickActions = []; // {id, label, type, value} — type: 'url' | 'playlist' | 'play'
@@ -15314,8 +15315,8 @@ $('crossfadeSlider').addEventListener('input', (e) => {
     dbPut('meta', { key: 'homeBubbleSize', value: 100 });
     dbPut('meta', { key: 'homeBubbleSizes', value: {} });
     dbPut('meta', { key: 'homePanelHeight', value: null });
-    sandboxDefaultView = 'albums';
-    dbPut('meta', { key: 'sandboxDefaultView', value: 'albums' });
+    sandboxDefaultView = 'playlists';
+    dbPut('meta', { key: 'sandboxDefaultView', value: 'playlists' });
     dbPut('meta', { key: 'sandboxCompactRows', value: false });
     dbPut('meta', { key: 'sandboxHideArt', value: false });
     dbPut('meta', { key: 'sandboxDurOnTabs', value: false });
@@ -29793,7 +29794,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
       // Reading the variable here is safe: it was set on the line above, in this
       // same pass — the loader used to read it from a different async pass, so
       // the value it saw depended on which read resolved first.
-      libraryMode = sandboxDefaultView === 'playlists' ? 'playlists' : 'albums';
+      libraryMode = sandboxDefaultView === 'albums' ? 'albums' : 'playlists';
       const actionPillOrderRow = metaRows.find(r => r.key === 'actionPillOrder');
       if(actionPillOrderRow && Array.isArray(actionPillOrderRow.value) && actionPillOrderRow.value.length > 0) {
         actionPillOrder = actionPillOrderRow.value;
@@ -29905,7 +29906,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '95.7.1';
+  const APP_VERSION = '95.7.2';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -30589,6 +30590,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+  { version: '95.7.2', date: 'January 2, 2027', title: 'Import progress, a working Install now, and Playlists stays the library default', items: [
+      'Importing a backup now shows a progress card with a bar, the percent and the song it is on, so a large first-time import no longer looks stuck.',
+      'Install now in the update notification now installs the new build right away, even when a song is playing or paused on the player.',
+      'The Library now opens on Playlists by default. The three-dot menu in Albums or Playlists can set which view opens on launch.'
+    ] },
   { version: '95.7.1', date: 'January 2, 2027', title: 'The bottom tab highlight sits flush inside the tab', items: [
       'The highlight on the active bottom tab now fills the tab and sits flush inside it instead of showing as a circle or oval in the middle.',
       'On the Studio / Tools tab the highlight follows the diagonal all the way to the tab corners, with no odd notch or outline.',
@@ -35984,6 +35990,18 @@ function startLyricsAutoScroll(keepPos, noReset) {
         return;
       }
       if(window.__SideCutOTA && window.__SideCutOTA.IS_NATIVE){
+        // 95.7.2 - A STAGED UPDATE INSTALLS AT ONCE. The bell's Install now used to
+        // run a fresh network check first, so a bundle the boot check had already
+        // fetched could sit behind a slow check (or fail offline) and the button
+        // looked dead. When a bundle is already waiting, apply it with the same
+        // deliberate force the sheet's own Install now uses.
+        var _stagedDone = false;
+        try{
+          if(typeof window.__SideCutOTA.installStagedNow === 'function'){
+            _stagedDone = await window.__SideCutOTA.installStagedNow();
+          }
+        }catch(_eStagedNow){ _stagedDone = false; }
+        if(_stagedDone) return;
         await window.__SideCutOTA.checkForUpdate({ silent: false });
         return;
       }
@@ -39630,6 +39648,27 @@ function startLyricsAutoScroll(keepPos, noReset) {
       manageBtn.addEventListener('click', () => { $('songActionsBackdrop').style.display='none'; renderManagePlaylistsList(); $('managePlaylistsBackdrop').style.display='flex'; });
     }
     list.appendChild(manageBtn);
+
+    // 95.7.2 - WHICH VIEW OPENS ON LAUNCH. Playlists is the default; this entry
+    // in either view's three-dot menu is the manual way to open on Albums (or to
+    // put Playlists back). It writes the same setting the Sandbox row reads.
+    {
+      const _defView = libraryMode === 'albums' ? 'albums' : 'playlists';
+      const _defName = _defView === 'albums' ? 'Albums' : 'Playlists';
+      const _defOn = (typeof sandboxDefaultView === 'string' ? sandboxDefaultView : 'playlists') === _defView;
+      const defBtn = document.createElement('button');
+      defBtn.id = 'libDefaultViewBtn';
+      defBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg> Open library on ${_defName}${_defOn ? ' ✓' : ''}`;
+      if(_defOn) defBtn.style.opacity = '0.8';
+      defBtn.addEventListener('click', () => {
+        $('songActionsBackdrop').style.display='none';
+        sandboxDefaultView = _defView;
+        try{ dbPut('meta', { key: 'sandboxDefaultView', value: sandboxDefaultView }); }catch(_eDefV){}
+        try{ var _sdvSel = $('sandboxDefaultViewSel'); if(_sdvSel) _sdvSel.value = sandboxDefaultView; }catch(_eDefS){}
+        toast(_defOn ? ('SideCut already opens on ' + _defName) : ('Library will open on ' + _defName + ' next launch'), 3000);
+      });
+      list.appendChild(defBtn);
+    }
 
     // Albums: jump straight into reordering one album's songs. Pick the album,
     // drag its songs in the sheet, tap Done — the order is saved either way.
@@ -47627,12 +47666,63 @@ function _fallbackCopy(text){
     });
   }
 
+  // 95.7.2 - IMPORT PROGRESS CARD. A first-time backup import can take minutes,
+  // and the only signal used to be a toast that faded after 3 seconds. This is a
+  // small card in the theme colours, above the dock, with a bar, a percent, the
+  // stage and the song being added. Quiet imports (SideCut Link) keep their own
+  // progress card and never set this one.
+  let scImportProgEl = null;
+  function scImportProgEnsure(){
+    if(scImportProgEl && document.body.contains(scImportProgEl)) return scImportProgEl;
+    var card = document.createElement('div');
+    card.id = 'scImportProgress';
+    card.setAttribute('role', 'progressbar');
+    card.setAttribute('aria-valuemin', '0');
+    card.setAttribute('aria-valuemax', '100');
+    card.setAttribute('aria-valuenow', '0');
+    card.style.cssText = 'position:fixed; left:50%; transform:translateX(-50%); bottom:150px; width:calc(100% - 24px); max-width:460px; z-index:10000; display:none;' +
+      'background:var(--bg-raised, #13262b); border:1px solid var(--line, #2b4450); border-radius:16px; padding:14px 16px;' +
+      'box-shadow:0 12px 34px rgba(0,0,0,0.5); color:var(--ink, #eef); font-family:inherit;';
+    card.innerHTML =
+      '<div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px;">' +
+        '<div data-imp-title style="font-weight:700; font-size:14px;">Importing library</div>' +
+        '<div data-imp-pct style="font-size:12px; font-weight:700; color:var(--coral, #f47a55); font-variant-numeric:tabular-nums;">0%</div>' +
+      '</div>' +
+      '<div data-imp-label style="font-size:12px; color:var(--ink-dim, #9fb3b9); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Opening the backup…</div>' +
+      '<div style="height:8px; border-radius:6px; background:var(--bg, rgba(255,255,255,0.12)); overflow:hidden; margin-top:9px;">' +
+        '<div data-imp-bar style="height:100%; width:0%; background:var(--coral, #f47a55); border-radius:6px; transition:width .2s linear;"></div>' +
+      '</div>';
+    document.body.appendChild(card);
+    scImportProgEl = card;
+    return card;
+  }
+  function scImportProg(pct, label, title){
+    try{
+      var card = scImportProgEnsure();
+      pct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+      var bar = card.querySelector('[data-imp-bar]');
+      var pctEl = card.querySelector('[data-imp-pct]');
+      var lblEl = card.querySelector('[data-imp-label]');
+      var ttlEl = card.querySelector('[data-imp-title]');
+      if(ttlEl && title) ttlEl.textContent = title;
+      if(bar) bar.style.width = pct + '%';
+      if(pctEl) pctEl.textContent = pct + '%';
+      if(lblEl && label !== undefined) lblEl.textContent = label;
+      card.setAttribute('aria-valuenow', String(pct));
+      card.style.display = 'block';
+    }catch(_eImpProg){}
+  }
+  function scImportProgHide(){
+    try{ if(scImportProgEl) scImportProgEl.style.display = 'none'; }catch(_eImpProgHide){}
+  }
+  window.__scImportProg = { show: scImportProg, hide: scImportProgHide };
   async function importLibrary(file, targetPlaylist, opts){
     // Imports use the built-in streaming zip reader first, which needs no JSZip
     // and no network — so we don't gate on JSZip here. Only the JSZip fallback does.
     var quiet = !!(opts && opts.quiet);
     if(window.__scMark) __scMark(targetPlaylist ? 'importing a zip into a playlist' : 'importing a backup zip');
     if(!quiet) toast(targetPlaylist ? `Importing into "${targetPlaylist}"…` : 'Importing library…', 3000);
+    if(!quiet) scImportProg(3, 'Opening the backup…', targetPlaylist ? ('Importing into "' + targetPlaylist + '"') : 'Importing library');
     try{
       // Open the .zip with the lowest-memory reader available. JSZip.loadAsync
       // reads the WHOLE file into one ArrayBuffer (OOMs on big libraries —
@@ -47722,6 +47812,7 @@ function _fallbackCopy(text){
           var _noZipMsg = streamErrMsg ? ('Could not open that zip: ' + streamErrMsg) : 'Import tool failed to load — check your connection and reload.';
           if(quiet) throw new Error(_noZipMsg);
           toast(_noZipMsg, 6000);
+          scImportProgHide();
           return;
         }
         // No hard size cap — let JSZip try and catch OOM naturally if it happens.
@@ -47732,6 +47823,7 @@ function _fallbackCopy(text){
           const _zmMsg = /allocat|memory/i.test(_zm) ? 'This zip is too large for this device\'s memory — try a smaller backup.' : 'Could not open that zip: ' + _zm;
           if(quiet) throw new Error(_zmMsg);
           toast(_zmMsg, 6000);
+          scImportProgHide();
           return;
         }
         allZipNames = Object.keys(jsz.files || {}).filter(k => jsz.files[k] && !jsz.files[k].dir);
@@ -47809,6 +47901,7 @@ function _fallbackCopy(text){
         if(!audioEntries.length){
           if(quiet) throw new Error('That does not look like a SideCut library file.');
           toast('That doesn\'t look like a SideCut library file.', 6000);
+          scImportProgHide();
           return;
         }
         recoveredManifest = true;
@@ -47929,7 +48022,16 @@ function _fallbackCopy(text){
           await batchPutTracks(chunk);
         }
       }
+      // 95.7.2 - the card reports each song as it is read and written, so a
+      // first-time import of hundreds of songs shows real movement.
+      const _impTotal = (manifest.tracks || []).length;
+      let _impDone = 0;
+      if(!quiet && _impTotal) scImportProg(6, 'Found ' + _impTotal + ' song' + (_impTotal === 1 ? '' : 's') + ' in the backup');
       for(const m of (manifest.tracks || [])){
+        _impDone++;
+        if(!quiet && _impTotal){
+          scImportProg(6 + Math.round(((_impDone - 1) / _impTotal) * 84), 'Adding "' + (m.name || 'song') + '" — ' + _impDone + ' of ' + _impTotal);
+        }
         // Flush as we go — see the memory note above the storeBatch declaration.
         if(storeBatch.length >= 4) await flushStoreBatch();
         if(window.__scMark) __scMark('importing a backup zip (' + count + ' songs done)');
@@ -48080,7 +48182,9 @@ function _fallbackCopy(text){
       // existing tracks) to IndexedDB before we claim success — this is where a
       // storage-quota or alloc error surfaces instead of silently dropping
       // tracks on the next reload.
+      if(!quiet) scImportProg(92, 'Saving ' + _impTotal + ' song' + (_impTotal === 1 ? '' : 's') + ' to storage…');
       await flushStoreBatch();
+      if(!quiet) scImportProg(96, 'Restoring playlists and settings…');
       // 71.9 - an album zip's groups were read into ALBUMS above, so they must not
       // be made into playlists as well. That double-read is exactly the owner's
       // report: a playlist per album, in the Library, from a zip for albums.
@@ -48538,6 +48642,8 @@ function _fallbackCopy(text){
       updateSandboxToggles();
       
       try{ if(typeof scSyncEmptyViews === 'function') scSyncEmptyViews(); else $('emptyState').style.display = 'none'; }catch(_eImpEmpty){ $('emptyState').style.display = 'none'; }
+      if(!quiet) scImportProg(100, 'Done — ' + count + ' song' + (count === 1 ? '' : 's') + ' imported');
+      if(!quiet) setTimeout(scImportProgHide, 1200);
       // If importing into a specific playlist with tracks to place, ask where
       // they go instead of always appending to the end.
       if(targetPlaylist && importTargetIds && importTargetIds.length){
@@ -48578,6 +48684,7 @@ function _fallbackCopy(text){
       }
     }catch(e){
       console.error(e);
+      scImportProgHide();
       if(quiet) throw e;
       toast('Import failed: ' + (e.message || 'is that a valid SideCut .zip?'));
     }
