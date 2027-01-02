@@ -74,15 +74,19 @@ function grab(name) {
   }
 
   // =======================================================================
+  // 95.7.1 repinned this block: the highlight is no longer a 999px capsule inset
+  // 4px (which read as a circle in the tab and as a notched blob on the split tab).
+  // It is now flush with the tab: full tab box, the tab's own corner radius, and for
+  // a split tab the diagonal cut across that full box. The 85.3.22 contract this
+  // block was written for - both names stay inside the highlight - is kept.
   console.log('\n2. Under the sliding highlight the split tab is a rounded rect');
   {
     const sync = grab('scDockPillSync');
-    ok('the highlight takes the split tab\'s own corner',
-      /e\.thumb\.style\.borderRadius = b\.half \? '14px' : ''/.test(sync), sync.slice(sync.indexOf('borderRadius') - 80, sync.indexOf('borderRadius') + 80));
-    ok('...only on a split tab, so a plain tab keeps the capsule',
-      /b\.half \?/.test(sync));
-    ok('the capsule is still the base shape for every other tab',
-      /#scDockPillThumb\{[\s\S]*?border-radius: 999px;/.test(page));
+    ok('the highlight takes the tab\'s own corner on every tab',
+      /e\.thumb\.style\.borderRadius = b\.radius \|\| ''/.test(sync), sync.slice(sync.indexOf('borderRadius') - 80, sync.indexOf('borderRadius') + 80));
+    ok('...so the radius is read from the tab, not hard-coded', page.includes('getComputedStyle(pillEl).borderRadius'));
+    ok('the base shape is a rounded rect, not a 999px capsule',
+      /#scDockPillThumb\{\n  width: 0; height: 0;[\s\S]*?border-radius: 13px;/.test(page));
     ok('and 14px is the split tab\'s own radius', /#studioBtn\{ flex: 1\.5 1 0; border-radius: 14px; \}/.test(page));
     ok('the highlight still wears the diagonal of the half', /e\.thumb\.style\.clipPath = b\.half \? scDockDividerPoly\(b\) : '';/.test(sync));
 
@@ -97,7 +101,7 @@ function grab(name) {
         scDockPillMeasure: function () { return [{ left: 10, top: 0, width: 60, height: 40, right: 70 }]; },
         scDockPillHotEl: mk('studioHalf'),
         scDockPillRest: function () { return null; },
-        scDockPillBox: function () { return { left: 0, top: 0, width: 100, height: 40, right: 100, bottom: 40, half: half }; },
+        scDockPillBox: function () { return { left: 0, top: 0, width: 100, height: 40, right: 100, bottom: 40, half: half, radius: half ? '14px' : '13px' }; },
         scDockDividerPoly: function () { return 'polygon(half)'; },
         console: console
       };
@@ -110,8 +114,8 @@ function grab(name) {
     ok('driven: over the split tab the highlight is a 14px rounded rect',
       st.borderRadius === '14px' && st.clipPath === 'polygon(half)', JSON.stringify(st));
     st = run(false);
-    ok('driven: over a plain tab it is left as the capsule',
-      st.borderRadius === '', JSON.stringify(st));
+    ok('driven: over a plain tab the highlight is a 13px rounded rect',
+      st.borderRadius === '13px', JSON.stringify(st));
   }
 
   // =======================================================================

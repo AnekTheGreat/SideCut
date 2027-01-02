@@ -2932,7 +2932,9 @@ body.sandbox-large-touch .action-pill.dock-add{ padding: 0 !important; }
   background: color-mix(in srgb, var(--coral) 26%, var(--bg-raised));
   border: 1px solid color-mix(in srgb, var(--coral) 55%, transparent);
   box-shadow: 0 2px 10px rgba(0,0,0,0.30);
-  border-radius: 999px;
+  /* 95.7.1 - the highlight is the tab, not a capsule in the middle of it. The
+     radius is overwritten from the tab's own computed corner on every sync. */
+  border-radius: 13px;
   transition: transform 0.24s cubic-bezier(0.22,1,0.36,1), width 0.24s cubic-bezier(0.22,1,0.36,1), height 0.2s ease, top 0.2s ease;
   will-change: transform, width;
 }
@@ -29903,7 +29905,7 @@ function startLyricsAutoScroll(keepPos, noReset) {
   // 72.5.1 adds a FOURTH number for a fix shipped inside a release: the
   // updater compares the numbers one at a time, so it reads 72.5.1 as newer
   // than 72.5 and installs it, while the release it belongs to stays 72.5.
-  const APP_VERSION = '95.7.0';
+  const APP_VERSION = '95.7.1';
   if(typeof window !== 'undefined') window.APP_VERSION = APP_VERSION;
   // 80.6.18 - THE WEB PAGE SAYS WHICH PAGE IT IS. The app on a phone and the page
   // in a browser are told apart by one small tag beside the name, and the tab says
@@ -30587,6 +30589,11 @@ function startLyricsAutoScroll(keepPos, noReset) {
     }
   }catch(_eSinglesGen){}
   const CHANGELOG = [
+  { version: '95.7.1', date: 'January 2, 2027', title: 'The bottom tab highlight sits flush inside the tab', items: [
+      'The highlight on the active bottom tab now fills the tab and sits flush inside it instead of showing as a circle or oval in the middle.',
+      'On the Studio / Tools tab the highlight follows the diagonal all the way to the tab corners, with no odd notch or outline.',
+      'The same flush highlight now looks right on every theme and both phone and desktop dock sizes.'
+    ] },
   { version: '95.7.0', date: 'January 2, 2027', title: 'One clean startup page, then your real Home', items: [
       'When your library is empty, SideCut now opens on one clean startup page with one place to add music. The zero-stat dashboard and the second welcome screen that stacked under it are gone.',
       'Add music from that page and the Home tab becomes the real Home - listening stats, For You, Top artists and the rest.',
@@ -61440,30 +61447,33 @@ function _renderAhFromData(artistAlbums){
   // shares its parent's box and takes the left or the right of it.
   function scDockPillBox(target, strip){
     var sr = strip.getBoundingClientRect();
-    var r = target.getBoundingClientRect();
-    var left = r.left, width = r.width, top = r.top, height = r.height;
-    var half = null, pill = null, line = null;
     var sp = scDockSplitHalf(target);
-    if(sp && target.parentNode){
-      var pr = target.parentNode.getBoundingClientRect();
+    // 95.7.1 - THE HIGHLIGHT IS THE WHOLE TAB. For a half of a split tab the box is
+    // still its parent pill's full box; the clip below cuts that box along the
+    // diagonal, so the active half reaches the tab's own corners instead of sitting
+    // as a smaller blob inside it.
+    var pillEl = (sp && target.parentNode) ? target.parentNode : target;
+    var r = pillEl.getBoundingClientRect();
+    var vleft = r.left, vtop = r.top, width = r.width, height = r.height;
+    // The highlight is placed against the strip's padding box, so the strip's own
+    // border comes off the offset; without that it rode 1px below the tab it fills.
+    var left = vleft - sr.left - (strip.clientLeft || 0);
+    var top = vtop - sr.top - (strip.clientTop || 0);
+    var half = null, pill = null, line = null;
+    if(sp){
       var first = sp.ids.indexOf(target.id) === 0;
       // -1 keeps the first half's side of the cut, +1 the second's.
       half = first ? -1 : 1;
       line = sp.line;
-      pill = pr;
-      // The highlight's own box is the slice of the pill that half occupies: half
-      // the width for the Library cut, and the 56% the Studio cut gives each side.
-      left = pr.left + (first ? 0 : pr.width * (1 - sp.edge));
-      width = pr.width * sp.edge;
-      top = pr.top;
-      height = pr.height;
+      pill = r;
     }
-    // The viewport box as well as the dock-relative one: the shape of a half is
-    // measured against the divider, which lives in the pill's own coordinates, and
-    // the clip-path is written in the percentages of the highlight's own box.
-    return { left: left - sr.left, top: top - sr.top, width: width, height: height,
-             vleft: left, vtop: top, vright: left + width, vbottom: top + height,
-             half: half, pill: pill, line: line };
+    // The corner comes from the tab itself (13px phone, 14px Studio, 15px desktop),
+    // so the highlight is flush with the tab in every dock size.
+    var radius = '';
+    try{ radius = getComputedStyle(pillEl).borderRadius || ''; }catch(_eBoxRad){}
+    return { left: left, top: top, width: width, height: height,
+             vleft: vleft, vtop: vtop, vright: vleft + width, vbottom: vtop + height,
+             half: half, pill: pill, line: line, radius: radius };
   }
   // THE SHAPE OF A HALF. The divider runs the pill's full width: from its top-right
   // corner to its bottom-left one, which is the line `scDockPillHalf` tests a point
@@ -61474,8 +61484,9 @@ function _renderAhFromData(artistAlbums){
     try{
       var pr = b.pill;
       if(!b.half || !pr || !pr.width || !pr.height) return '';
-      // The highlight sits 4px inside the half, the same inset the capsule gives it.
-      var box = { left: b.vleft + 4, top: b.vtop + 4, right: b.vright - 4, bottom: b.vbottom - 4 };
+      // 95.7.1 - no inset: the cut runs across the tab's full box, corner to corner,
+      // so the active half is flush with the tab and never a rounded blob inside it.
+      var box = { left: b.vleft, top: b.vtop, right: b.vright, bottom: b.vbottom };
       if(!(box.right > box.left) || !(box.bottom > box.top)) return '';
       // Negative on the first half's side of the divider, positive on the second's -
       // the very line scDockPillHalf tests a finger against.
@@ -61488,7 +61499,10 @@ function _renderAhFromData(artistAlbums){
         var p = poly[i], q = poly[(i + 1) % poly.length];
         var fp = f(p[0], p[1]) * keep, fq = f(q[0], q[1]) * keep;
         if(fp >= 0) out.push(p);
-        if((fp >= 0) !== (fq >= 0)){
+        // Only a true crossing gets a new point: when a corner lies on the divider
+        // the old test pushed that corner twice, which put duplicate entries in the
+        // polygon and left a notch in the split highlight on some renderers.
+        if((fp > 0 && fq < 0) || (fp < 0 && fq > 0)){
           var t = fp / (fp - fq);
           out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
         }
@@ -61529,21 +61543,20 @@ function _renderAhFromData(artistAlbums){
       var t = scDockPillHotEl || scDockPillRest();
       if(!t){ e.thumb.style.width = '0px'; e.thumb.style.clipPath = ''; return; }
       var b = scDockPillBox(t, e.strip);
-      e.thumb.style.width = Math.max(0, b.width - 8) + 'px';
-      e.thumb.style.height = Math.max(0, b.height - 8) + 'px';
-      e.thumb.style.top = Math.max(0, b.top + 4) + 'px';
-      e.thumb.style.transform = 'translateX(' + (b.left + 4) + 'px)';
-      // A half of the split Library tab wears the diagonal; every other pill is its
-      // own rounded box and needs no clip at all.
+      // 95.7.1 - FLUSH IN THE TAB. The highlight covers the tab's whole box (no 4px
+      // inset) and takes the tab's own corner radius, so it reads as the tab being
+      // filled rather than an oval floating in the middle of it.
+      e.thumb.style.width = Math.max(0, b.width) + 'px';
+      e.thumb.style.height = Math.max(0, b.height) + 'px';
+      e.thumb.style.top = Math.max(0, b.top) + 'px';
+      e.thumb.style.transform = 'translateX(' + b.left + 'px)';
+      // A half of a split tab wears the diagonal cut; every other pill is its own
+      // rounded box and needs no clip at all.
       e.thumb.style.clipPath = b.half ? scDockDividerPoly(b) : '';
-      // 85.3.22 - THE SPLIT TAB'S HIGHLIGHT IS A ROUNDED RECT, NOT A CAPSULE. The
-      // highlight is a 999px capsule, and a split tab keeps its two names in its own
-      // CORNERS - so over the Studio/Tools tab the capsule's curve ran through the
-      // corner the name sits in and "Tools" (or "Studio") was painted outside the
-      // highlight, hanging in the dock on its own. On a split tab the highlight now
-      // takes the tab's own 14px corner, the way the filled tab does, and every name
-      // stays inside the shape that says which one is on.
-      try{ e.thumb.style.borderRadius = b.half ? '14px' : ''; }catch(_eThR){}
+      // 85.3.22 kept the split tab's names inside the highlight. 95.7.1 finishes it:
+      // every tab, split or not, hands its own corner radius to the highlight, so the
+      // shape can never be a 999px capsule or a notched blob in any theme.
+      try{ e.thumb.style.borderRadius = b.radius || ''; }catch(_eThR){}
       // No divider is placed here any more: each split tab draws its own cut inside
       // the button, so the dock has no second line to lay down and nothing that can
       // go stale between a layout change and the next sync.
