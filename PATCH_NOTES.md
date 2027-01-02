@@ -5,6 +5,13 @@ taken from the `CHANGELOG` in `index.html`, and a release is not cut without an 
 This file mirrors the newest release for anyone reading the repository, and `FIX_NOTES.md` holds the
 long form of a fix — what was wrong, why it was wrong, and what changed.
 
+## 95.7.0
+
+- When your library is empty, SideCut now opens on one clean startup page with one place to add music. The zero-stat dashboard and the second welcome screen that stacked under it are gone.
+- Add music from that page and the Home tab becomes the real Home - listening stats, For You, Top artists and the rest.
+- The Library tab shows a small empty message instead of a copy of the welcome page, and the empty player bar stays out of the way until you have songs.
+- The startup page has its own layout for a phone and for a computer, with big buttons and a short list of what the app does.
+
 ## 95.6.1
 
 - Artists that came joined with a slash, like "Artist One / Artist Two", are now written and shown as "Artist One, Artist Two" so each name is counted as its own artist in Top artists and stats.
